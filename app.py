@@ -3,7 +3,7 @@
 
 السكربت الأساسي بتاعك جوه الملف ده في BUILT_IN_SCRIPTS
 وحط كودك مكان الكود التجريبي تحت.
-رابطه الثابت:  https://YOUR-DOMAIN/raw/main
+رابطه الثابت:  https://luavalut-auth.vercel.app/raw/main
 """
 
 import os
@@ -16,8 +16,11 @@ from pydantic import BaseModel, Field
 
 SITE_NAME = os.getenv("SITE_NAME", "MyScripts")
 API_KEY = os.getenv("API_KEY", "change-me-to-a-long-random-secret")
-# اختياري: لو حطيته في Vercel (Environment Variables) بيستخدمه كدومين ثابت
-PUBLIC_BASE_URL = os.getenv("PUBLIC_BASE_URL", "").rstrip("/")
+# الدومين بتاع موقعك — بيظهر في كل الـ loadstring.
+# لو حطيت PUBLIC_BASE_URL في Vercel (Environment Variables) هيتستخدم هو بدل ده.
+PUBLIC_BASE_URL = os.getenv(
+    "PUBLIC_BASE_URL", "https://luavalut-auth.vercel.app"
+).rstrip("/")
 
 # ============================================================
 # حط كود السكربت بتاعك هنا 👇
