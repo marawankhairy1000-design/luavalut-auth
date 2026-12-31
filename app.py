@@ -3082,7 +3082,7 @@ def api_hwid(request: Request, key: str = "", hwid: str = ""):
     _cnt, _until, _lvl = _HWID_FAILS.get(_fkey, (0, 0, 0))
     _cnt += 1
     if _cnt >= 5:
-        _HWID_FAILS[_fkey] = (0, now + min(60 * (4 ** min(_lvl, 2)), 600), min(_lvl + 1, 3))
+        _HWID_FAILS[_fkey] = (0, now + 60, min(_lvl + 1, 3))
     else:
         _HWID_FAILS[_fkey] = (_cnt, 0, _lvl)
     return PlainTextResponse(kick_lua(MSG_HWID_MISMATCH))
@@ -3266,7 +3266,7 @@ def _auth_core(request, key, hwid, nonce, ts):
         _cnt, _until, _lvl = _HWID_FAILS.get(_fkey, (0, 0, 0))
         _cnt += 1
         if _cnt >= 5:
-            _HWID_FAILS[_fkey] = (0, now + min(60 * (4 ** min(_lvl, 2)), 600), min(_lvl + 1, 3))
+            _HWID_FAILS[_fkey] = (0, now + 60, min(_lvl + 1, 3))
         else:
             _HWID_FAILS[_fkey] = (_cnt, 0, _lvl)
         return fail("luavault: HWID mismatch")
@@ -3334,6 +3334,9 @@ def _beacon_core(request: Request, key, hwid, nonce, ts, reason, sig):
     if _rate_hit("bc:" + key, 10, 60, now) or _rate_hit("bci:" + _ip, 30, 60, now):
         return _no()
     del _ISSUED_NONCES[nonce]
+    _rec0 = KEYS_DB.get(key)
+    if _rec0 is not None and _rec0.get("trial"):
+        return JSONResponse({"ok": True, "strikes": 0, "blacklisted": False}, headers={"Cache-Control": "no-store"})
     _id = key + "|" + hwid_hash
     _lst = [t for t in _BEACON_STRIKES.get(_id, []) if t > now - 600]
     _lst.append(now)
@@ -3630,7 +3633,7 @@ local function _kick(msg)
 	end)
 end
 
-local function _main()
+local function _main_once(_allowRetry)
 
 	local HttpService = nil
 	pcall(function()
@@ -3689,6 +3692,7 @@ local function _main()
 		end)
 	end
 	if not _netOk or type(_text) ~= "string" or _text == "" then
+		if _allowRetry then return false end
 		_kick("luavault: connection error, rejoin")
 		return
 	end
@@ -3756,6 +3760,7 @@ local function _main()
 
 
 	if not _resp.ok then
+		if _allowRetry and string.find(_resp.msg, "invalid key", 1, true) then return false end
 		_kick(_resp.msg)
 		return
 	end
@@ -3805,6 +3810,13 @@ local function _main()
 	end
 end
 
+local function _main()
+	for _try = 1, 3 do
+		if _main_once(_try < 3) ~= false then return end
+		pcall(function() task.wait(1) end)
+	end
+end
+
 local _mainOk = pcall(_main)
 if not _mainOk then
 	_kick("luavault: auth error")
@@ -3844,10 +3856,10 @@ def loader_file(request: Request, key: str, t: str = "", e: str = ""):
         f'local url = "{_base}"\n'
         f'local keychain = "{_enc_key}"\n'
         'local _src = ""\n'
-        "for _try = 1, 3 do\n"
+        "for _try = 1, 5 do\n"
         '    pcall(function() _src = game:HttpGet(url .. "/internal/secure/" .. keychain) end)\n'
         '    if _src ~= "" and not string.find(_src, "invalid key", 1, true) then break end\n'
-        "    if _try < 3 then task.wait(1) end\n"
+        "    if _try < 5 then task.wait(1) end\n"
         "end\n"
         "local script = loadstring(_src)\n"
         "if script then script() end\n"
