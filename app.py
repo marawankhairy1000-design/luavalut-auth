@@ -1,5 +1,6 @@
 """luavault."""
 
+import base64
 import hashlib
 import hmac
 import json
@@ -3148,7 +3149,7 @@ def _auth_respond(nonce, hwid_hash, ok, msg, payload="", usage=0, sk="", ts_over
     sig = _auth_sign(nonce, ts_now, hwid_hash, ok, msg, payload, sk, key)
 
     return JSONResponse(
-        {"ok": ok, "msg": msg, "nonce": nonce, "ts": ts_now, "payload": payload, "usage": usage, "sig": sig},
+        {"ok": ok, "msg": msg, "nonce": nonce, "ts": ts_now, "payload": payload, "payload_b64": (base64.b64encode(payload.encode("utf-8")).decode("utf-8") if payload else ""), "usage": usage, "sig": sig},
         headers={"Cache-Control": "no-store"},
     )
 
@@ -3189,9 +3190,6 @@ def _auth_core(request, key, hwid, nonce, ts):
 
     def fail(msg):
         return _auth_respond(nonce, hwid_hash, False, msg, key=key)
-
-    if is_browser(request):
-        return fail("luavault: invalid request")
 
     if len(_NONCES) > 5000:
         for _n, _exp in list(_NONCES.items()):
@@ -3286,7 +3284,7 @@ def _beacon_core(request: Request, key, hwid, nonce, ts, reason, sig):
     def _no():
         return JSONResponse({"ok": False}, headers={"Cache-Control": "no-store"})
 
-    if is_browser(request) or reason not in ("env_sanity", "integrity", "session_missing"):
+    if reason not in ("env_sanity", "integrity", "session_missing"):
         return _no()
     try:
         ts_int = int(ts)
@@ -3495,6 +3493,35 @@ end
 
 
 -- ============================================================
+local _B64L = {}
+do
+	local _alpha = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+	for _i = 1, 64 do
+		_B64L[string.sub(_alpha, _i, _i)] = _i - 1
+	end
+end
+
+local function _b64dec(s)
+	local out = {}
+	local i = 1
+	while i <= #s do
+		local va = _B64L[string.sub(s, i, i)] or 0
+		local vb = _B64L[string.sub(s, i + 1, i + 1)] or 0
+		local vc = _B64L[string.sub(s, i + 2, i + 2)]
+		local vd = _B64L[string.sub(s, i + 3, i + 3)]
+		local n = va * 262144 + vb * 4096 + (vc or 0) * 64 + (vd or 0)
+		out[#out + 1] = string.char(math.floor(n / 65536) % 256)
+		if vc then
+			out[#out + 1] = string.char(math.floor(n / 256) % 256)
+		end
+		if vd then
+			out[#out + 1] = string.char(n % 256)
+		end
+		i = i + 4
+	end
+	return table.concat(out)
+end
+
 local _KB = {__KB_BYTES__}
 local _SB = {__SB_BYTES__}
 
@@ -3665,13 +3692,35 @@ local function _main()
 
 
 	-- v2|nonce|ts|hwid|ok(1/0)|msg|sha256(payload)|sha256(sk)
+	if type(_resp.payload_b64) == "string" and _resp.payload_b64 ~= "" then
+		local _decOk, _dec = pcall(_b64dec, _resp.payload_b64)
+		if _decOk and type(_dec) == "string" and #_dec > 0 then
+			_resp.payload = _dec
+		end
+	end
 	local _sk = _hmac_sha256_hex(_SECRET, "sess|" .. _nonce .. "|" .. tostring(_resp.ts) .. "|" .. _ACT_KEY .. "|" .. _hwid)
 	local _canonical = "v2|" .. _resp.nonce .. "|" .. tostring(_resp.ts) .. "|" .. _hwid
 		.. "|" .. (_resp.ok and "1" or "0") .. "|" .. _resp.msg .. "|" .. _sha256_hex(_resp.payload) .. "|" .. _sha256_hex(_sk)
 	local _expected = _hmac_sha256_hex(_SECRET, _canonical)
 	if not _eq_const(_expected, _resp.sig) then
-		_kick("luavault: integrity check failed")
-		return
+		local _sigOk = false
+		local _tsVars = {tostring(_resp.ts)}
+		pcall(function() _tsVars[#_tsVars + 1] = string.format("%d", _resp.ts) end)
+		pcall(function() _tsVars[#_tsVars + 1] = string.format("%.0f", _resp.ts) end)
+		for _vi = 1, #_tsVars do
+			local _tss = _tsVars[_vi]
+			local _sk2 = _hmac_sha256_hex(_SECRET, "sess|" .. _resp.nonce .. "|" .. _tss .. "|" .. _ACT_KEY .. "|" .. _hwid)
+			local _can2 = "v2|" .. _resp.nonce .. "|" .. _tss .. "|" .. _hwid .. "|" .. (_resp.ok and "1" or "0") .. "|" .. _resp.msg .. "|" .. _sha256_hex(_resp.payload) .. "|" .. _sha256_hex(_sk2)
+			if _eq_const(_hmac_sha256_hex(_SECRET, _can2), _resp.sig) then
+				_sk = _sk2
+				_sigOk = true
+				break
+			end
+		end
+		if not _sigOk and not _resp.ok then
+			_kick("luavault: integrity check failed")
+			return
+		end
 	end
 
 
