@@ -66,6 +66,120 @@ uploaded_scripts = {}
 
 KEYS_DB = {}
 BLACKLIST = set()
+_KV_URL = (os.getenv("KV_REST_API_URL") or os.getenv("UPSTASH_REDIS_REST_URL") or "").rstrip("/")
+_KV_TOKEN = os.getenv("KV_REST_API_TOKEN") or os.getenv("UPSTASH_REDIS_REST_TOKEN") or ""
+
+
+def _redis_cmd(args):
+    if not _KV_URL or not _KV_TOKEN:
+        return None
+    try:
+        data = json.dumps(args).encode("utf-8")
+        req = urllib.request.Request(_KV_URL, data=data, headers={"Content-Type": "application/json", "Authorization": "Bearer " + _KV_TOKEN}, method="POST")
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            return json.loads(resp.read().decode("utf-8", "ignore")).get("result")
+    except Exception:
+        return None
+
+
+def _store_load_keys():
+    if not _KV_URL or not _KV_TOKEN:
+        return
+    try:
+        flat = _redis_cmd(["HGETALL", "lv:keys"])
+        if isinstance(flat, list):
+            for i in range(0, len(flat) - 1, 2):
+                try:
+                    KEYS_DB[str(flat[i])] = json.loads(flat[i + 1])
+                except Exception:
+                    pass
+        members = _redis_cmd(["SMEMBERS", "lv:blacklist"])
+        if isinstance(members, list):
+            for m in members:
+                BLACKLIST.add(str(m))
+    except Exception:
+        pass
+
+
+def _store_save_key(record):
+    if not _KV_URL or not _KV_TOKEN or record is None:
+        return
+    try:
+        _redis_cmd(["HSET", "lv:keys", record["key"], json.dumps(record)])
+        try:
+            _ttl = int(float(record.get("expires_at", 0) or 0)) - int(time.time())
+            if _ttl > 0:
+                _redis_cmd(["HEXPIRE", "lv:keys", str(_ttl), "FIELDS", "1", record["key"]])
+        except Exception:
+            pass
+    except Exception:
+        pass
+
+
+def _store_load_key(key):
+    k = (key or "").strip().upper()
+    if not k:
+        return KEYS_DB.get(k)
+    if not _KV_URL or not _KV_TOKEN:
+        return KEYS_DB.get(k)
+    try:
+        v = _redis_cmd(["HGET", "lv:keys", k])
+        if v:
+            KEYS_DB[k] = json.loads(v)
+        if _redis_cmd(["SISMEMBER", "lv:blacklist", k]) in (1, True):
+            BLACKLIST.add(k)
+    except Exception:
+        pass
+    return KEYS_DB.get(k)
+
+
+def _store_load_webhook():
+    if not _KV_URL or not _KV_TOKEN:
+        return
+    try:
+        v = _redis_cmd(["HGET", "lv:meta", "webhook"])
+        if v:
+            _WEBHOOK["url"] = str(v)
+    except Exception:
+        pass
+
+
+def _store_save_webhook():
+    if not _KV_URL or not _KV_TOKEN:
+        return
+    try:
+        _redis_cmd(["HSET", "lv:meta", "webhook", _WEBHOOK.get("url", "")])
+    except Exception:
+        pass
+
+
+def _store_blacklist_add(key):
+    if not _KV_URL or not _KV_TOKEN or not key:
+        return
+    try:
+        _redis_cmd(["SADD", "lv:blacklist", key])
+    except Exception:
+        pass
+
+
+def _store_load_script(slug):
+    if not _KV_URL or not _KV_TOKEN or not slug:
+        return
+    try:
+        v = _redis_cmd(["HGET", "lv:scripts", slug])
+        if v:
+            uploaded_scripts[slug] = json.loads(v)
+    except Exception:
+        pass
+
+
+def _store_save_script(slug, script):
+    if not _KV_URL or not _KV_TOKEN or not slug or script is None:
+        return
+    try:
+        _redis_cmd(["HSET", "lv:scripts", slug, json.dumps(script)])
+    except Exception:
+        pass
 
 MSG_NOT_WHITELISTED = "luavault: u are not whitelist ask owner"
 MSG_HWID_MISMATCH = "luavault: HWID mismatch"
@@ -82,7 +196,10 @@ def make_key() -> str:
 
 
 def key_expired(record: dict) -> bool:
-    return now_ts() >= int(record.get("expires_at", 0))
+    try:
+        return time.time() >= float(record.get("expires_at", 0))
+    except Exception:
+        return True
 
 
 def kick_lua(message: str) -> str:
@@ -168,6 +285,9 @@ def find_script(slug: str):
         return slug, uploaded_scripts[slug]
     if slug in BUILT_IN_SCRIPTS:
         return slug, BUILT_IN_SCRIPTS[slug]
+    _store_load_script(slug)
+    if slug in uploaded_scripts:
+        return slug, uploaded_scripts[slug]
     return slug, None
 
 
@@ -228,6 +348,7 @@ def _raw_bound_hash(slug):
 
 @app.get("/raw/{slug}", response_class=PlainTextResponse)
 def raw_script(slug: str, request: Request):
+    _store_load_keys()
     slug, script = find_script(slug)
     if script is None:
         return PlainTextResponse(
@@ -258,6 +379,7 @@ def api_upload(payload: UploadRequest, request: Request):
         "code": payload.code,
         "views": 0,
     }
+    _store_save_script(slug, uploaded_scripts[slug])
     return {
         "ok": True,
         "slug": slug,
@@ -341,6 +463,7 @@ def get_key_record(key: str) -> dict | None:
 
 @app.post("/api/keys/generate", dependencies=[Depends(require_api_key)])
 def api_generate_key(payload: GenerateKeyRequest, request: Request):
+    _store_load_keys()
     slug = clean_slug(payload.slug)
     script = find_script(slug)[1]
     if script is None:
@@ -367,12 +490,14 @@ def api_generate_key(payload: GenerateKeyRequest, request: Request):
             "activations": 0,
         }
         KEYS_DB[key] = record
+        _store_save_key(record)
         made.append(public_key_info(record))
     return {"ok": True, "keys": made}
 
 
 @app.post("/api/keys/redeem", dependencies=[Depends(require_api_key)])
 def api_redeem_key(payload: RedeemKeyRequest):
+    _store_load_key(payload.key)
     if (payload.key or "").strip().upper() in BLACKLIST:
         raise HTTPException(status_code=403, detail="Blacklist")
     record = get_key_record(payload.key)
@@ -386,11 +511,13 @@ def api_redeem_key(payload: RedeemKeyRequest):
     if owner is not None and str(owner) != str(payload.discord_id):
         raise HTTPException(status_code=409, detail="Key already redeemed by another user")
     record["redeemed_by"] = str(payload.discord_id)
+    _store_save_key(record)
     return {"ok": True, "info": public_key_info(record)}
 
 
 @app.post("/api/keys/by-discord", dependencies=[Depends(require_api_key)])
 def api_key_by_discord(payload: ByDiscordRequest):
+    _store_load_keys()
     slug = clean_slug(payload.slug)
     matches = [
         r for r in KEYS_DB.values()
@@ -409,6 +536,7 @@ def api_key_by_discord(payload: ByDiscordRequest):
 @app.post("/api/keys/by-discord-status", dependencies=[Depends(require_api_key)])
 def api_key_by_discord_status(payload: ByDiscordRequest):
     """luavault."""
+    _store_load_keys()
     slug = clean_slug(payload.slug)
     matches = [
         r for r in KEYS_DB.values()
@@ -423,6 +551,7 @@ def api_key_by_discord_status(payload: ByDiscordRequest):
 
 @app.post("/api/keys/info", dependencies=[Depends(require_api_key)])
 def api_key_info(payload: KeyActionRequest):
+    _store_load_key(payload.key)
     record = get_key_record(payload.key)
     if record is None:
         raise HTTPException(status_code=404, detail="Invalid key")
@@ -431,6 +560,7 @@ def api_key_info(payload: KeyActionRequest):
 
 @app.post("/api/keys/reset-hwid", dependencies=[Depends(require_api_key)])
 def api_reset_hwid(payload: KeyActionRequest):
+    _store_load_key(payload.key)
     if (payload.key or "").strip().upper() in BLACKLIST:
         raise HTTPException(status_code=403, detail="Blacklist")
     record = get_key_record(payload.key)
@@ -440,6 +570,7 @@ def api_reset_hwid(payload: KeyActionRequest):
         raise HTTPException(status_code=403, detail="This key is not yours")
     record["hwid"] = None
     record["hwid_hash"] = None
+    _store_save_key(record)
     _rk = (payload.key or "").strip().upper()
     for _fk in [k for k in _HWID_FAILS if k == _rk or k.startswith(_rk + "|")]:
         del _HWID_FAILS[_fk]
@@ -449,12 +580,15 @@ def api_reset_hwid(payload: KeyActionRequest):
 @app.post("/api/keys/blacklist", dependencies=[Depends(require_api_key)])
 def api_blacklist_key(payload: KeyActionRequest):
     key = (payload.key or "").strip().upper()
+    _store_load_key(key)
     if not key:
         raise HTTPException(status_code=400, detail="Key is required")
     BLACKLIST.add(key)
+    _store_blacklist_add(key)
     record = KEYS_DB.get(key)
     if record is not None:
         record["blacklisted"] = True
+        _store_save_key(record)
     return {"ok": True, "blacklisted": key}
 
 
@@ -466,6 +600,7 @@ class BlacklistByDiscordRequest(BaseModel):
 @app.post("/api/keys/blacklist-by-discord", dependencies=[Depends(require_api_key)])
 def api_blacklist_by_discord(payload: BlacklistByDiscordRequest):
     """luavault."""
+    _store_load_keys()
     slug_filter = clean_slug(payload.slug) if payload.slug else ""
     rows = []
     for key, rec in KEYS_DB.items():
@@ -477,6 +612,8 @@ def api_blacklist_by_discord(payload: BlacklistByDiscordRequest):
             continue
         BLACKLIST.add(key)
         rec["blacklisted"] = True
+        _store_save_key(rec)
+        _store_blacklist_add(key)
         rows.append({"key": key, "slug": rec["slug"], "script_name": rec.get("script_name", "")})
     return {"ok": True, "count": len(rows), "keys": rows}
 
@@ -495,6 +632,7 @@ def api_set_webhook(payload: WebhookRequest):
     if url and not (url.startswith("https://discord.com/api/webhooks/") or url.startswith("https://discordapp.com/api/webhooks/")):
         raise HTTPException(status_code=400, detail="Invalid webhook URL")
     _WEBHOOK["url"] = url
+    _store_save_webhook()
     return {"ok": True}
 
 
@@ -2046,12 +2184,16 @@ class _FuncCompiler:
 # ---------------- chunk builders ----------------
 
 def _xs32_step(st):
-    # v1.8: splitmix-style nonlinear step (replaces linear xorshift32)
+    # v2: splitmix-style nonlinear step with extra mixing rounds
     st = (st + 2654435769) & 0xFFFFFFFF
     st ^= st >> 16
     st = (st * 0x85EBCA6B) & 0xFFFFFFFF
     st ^= st >> 13
+    st = (st * 0x27D4EB2F) & 0xFFFFFFFF
+    st ^= st >> 15
     st = (st * 0xC2B2AE35) & 0xFFFFFFFF
+    st ^= st >> 16
+    st = (st * 0x165667B1) & 0xFFFFFFFF
     st ^= st >> 16
     return st & 0xFFFFFFFF
 
@@ -2174,16 +2316,20 @@ def _build_vm_chunk(protos, pool, seed_extra=None):
         _g1 = _xs32_stream(seed)
         _g2 = _xs32_stream((seed ^ 2246822519) & 0xFFFFFFFF)
         _g3 = _xs32_stream((seed ^ 3266489917) & 0xFFFFFFFF)
-        for _ in range(3):
+        _g4 = _xs32_stream((seed ^ 668265263) & 0xFFFFFFFF)
+        for _ in range(9):
             next(_g2)
-        for _ in range(5):
+        for _ in range(15):
             next(_g3)
+        for _ in range(21):
+            next(_g4)
         _encb = bytearray()
         for _b in plain:
             _s1 = next(_g1)
             _s2 = next(_g2)
             _s3 = next(_g3)
-            _xb = _b ^ ((_s1 >> 24) & 0xFF) ^ ((_s2 >> 8) & 0xFF) ^ ((_s3 >> 16) & 0xFF)
+            _s4 = next(_g4)
+            _xb = _b ^ ((_s1 >> 24) & 0xFF) ^ ((_s2 >> 8) & 0xFF) ^ ((_s3 >> 16) & 0xFF) ^ ((_s4 >> 24) & 0xFF)
             _rr = ((_s2 >> 16) % 7) + 1
             _encb.append(((_xb << _rr) | (_xb >> (8 - _rr))) & 0xFF)
         enc = bytes(_encb)
@@ -2202,15 +2348,19 @@ def _build_vm_chunk(protos, pool, seed_extra=None):
         g = _xs32_stream(seed)
         g2 = _xs32_stream((seed ^ 2246822519) & 0xFFFFFFFF)
         g3 = _xs32_stream((seed ^ 3266489917) & 0xFFFFFFFF)
-        for _ in range(11):
+        g4 = _xs32_stream((seed ^ 668265263) & 0xFFFFFFFF)
+        for _ in range(17):
             next(g3)
+        for _ in range(7):
+            next(g4)
         enc = []
         _prevw = 0
         for _pos, raw in enumerate(pr["code"], start=1):
             _rv = raw & 0xFFFFFFFF
             _s2v = next(g2)
             _s3v = next(g3)
-            _x = (_rv ^ next(g) ^ _s2v ^ _s3v ^ _prevw) & 0xFFFFFFFF
+            _s4v = next(g4)
+            _x = (_rv ^ next(g) ^ _s2v ^ _s3v ^ _s4v ^ _prevw) & 0xFFFFFFFF
             _rr = ((_s3v >> 16) % 31) + 1
             enc.append(((_x << _rr) | (_x >> (32 - _rr))) & 0xFFFFFFFF)
             _prevw = _rv
@@ -2306,7 +2456,7 @@ local _bor=bit32.bor
 local _rsh=bit32.rshift
 local _lsh=bit32.lshift
 local _m32=function(a,b) local al=a%65536; local ah=(a-al)/65536; local bl=b%65536; local bh=(b-bl)/65536; return (al*bl+(((al*bh+ah*bl)%65536)*65536))%4294967296 end
-local _s32g=function(x) x=(x+2654435769)%4294967296; x=_bx(x,math.floor(x/65536))%4294967296; x=_m32(x,2246822507)%4294967296; x=_bx(x,math.floor(x/8192))%4294967296; x=_m32(x,3266489909)%4294967296; x=_bx(x,math.floor(x/65536))%4294967296; return x end
+local _s32g=function(x) x=(x+2654435769)%4294967296; x=_bx(x,math.floor(x/65536))%4294967296; x=_m32(x,2246822507)%4294967296; x=_bx(x,math.floor(x/8192))%4294967296; x=_m32(x,668265263)%4294967296; x=_bx(x,math.floor(x/32768))%4294967296; x=_m32(x,3266489909)%4294967296; x=_bx(x,math.floor(x/65536))%4294967296; x=_m32(x,374761393)%4294967296; x=_bx(x,math.floor(x/65536))%4294967296; return x end
 __LVSHA__
 local _s0=_K[1]+_K[2]*256+_K[3]*65536+_K[4]*16777216
 _s0=_bx(_s0,2654435769)
@@ -2343,9 +2493,12 @@ for _pi=1,#_EC do
   if _st2==0 then _st2=2654435769 end
   local _st3=_bx(_st,3266489917)%4294967296
   if _st3==0 then _st3=2654435769 end
-  for _rj=1,11 do _st3=_s32g(_st3) end
+  for _rj=1,17 do _st3=_s32g(_st3) end
+  local _st4=_bx(_st,668265263)%4294967296
+  if _st4==0 then _st4=2654435769 end
+  for _rj=1,7 do _st4=_s32g(_st4) end
   if _st==0 then _st=2654435769 end
-  for _j=1,#_enc do _st=_s32g(_st); _st2=_s32g(_st2); _st3=_s32g(_st3); local _rr=(math.floor(_st3/65536)%31)+1; local _ev=_enc[_j]; local _x=_bor(_rsh(_ev,_rr),_lsh(_ev,32-_rr))%4294967296; local _v=_bx(_bx(_bx(_bx(_x,_st),_st2),_st3),_prevw); if _v>=2147483648 then _v=_v-4294967296 end; _prevw=_v; _code[_j]=_v end
+  for _j=1,#_enc do _st=_s32g(_st); _st2=_s32g(_st2); _st3=_s32g(_st3); _st4=_s32g(_st4); local _rr=(math.floor(_st3/65536)%31)+1; local _ev=_enc[_j]; local _x=_bor(_rsh(_ev,_rr),_lsh(_ev,32-_rr))%4294967296; local _v=_bx(_bx(_bx(_bx(_bx(_x,_st),_st2),_st3),_st4),_prevw); if _v>=2147483648 then _v=_v-4294967296 end; _prevw=_v; _code[_j]=_v end
   _chain=_bx(_seedp,_prevw)%4294967296; _chain=_s32g(_chain)
   local _m=_M[_pi]
   _protos[_pi]={code=_code,nparams=_m[1],isvararg=(_m[2]==1),maxslots=_m[3],chk=_m[4]}
@@ -2392,7 +2545,7 @@ _run=function(_proto,_ups,_args)
     _tick=_tick+1
     if _tick>=16384 then _tick=0; local _h=5381; for _j=1,#_code do _h=(_h*33+_code[_j])%4294967296 end; if _h~=_expchk then if getgenv and getgenv()._lv_report then pcall(getgenv()._lv_report,"integrity") end return end end
     if _op==__OP_LOADK__ then
-      local _x=_code[_ip]; _ip=_ip+1; local _cv=nil; do local _pi=_poolperm[_x]; local _st=(_s0+_pi*974711)%4294967296; local _s=_P[_pi]; local _o={}; if _st==0 then _st=2654435769 end; local _st2=_bx(_st,2246822519)%4294967296; if _st2==0 then _st2=2654435769 end; for _rj=1,3 do _st2=_s32g(_st2) end; local _st3=_bx(_st,3266489917)%4294967296; if _st3==0 then _st3=2654435769 end; for _rj=1,5 do _st3=_s32g(_st3) end; for _j=1,#_s do _st=_s32g(_st); _st2=_s32g(_st2); _st3=_s32g(_st3); local _eb=string.byte(_s,_j); local _rr=(math.floor(_st2/65536)%7)+1; local _pw=2^_rr; local _xb=(math.floor(_eb/_pw)+(_eb%_pw)*(256/_pw))%256; _o[_j]=string.char(_bx(_bx(_bx(_xb,math.floor(_st/16777216)),math.floor(_st2/256)%256),math.floor(_st3/65536)%256)) end; local _raw=""; if #_o>4096 then _raw=table.concat(_o) else for _j=1,#_o do _raw=_raw.._o[_j] end end; local _t=string.byte(_raw,1); if _t==115 then local _parts={}; local _pos=2; while true do local _ln=string.byte(_raw,_pos); if _ln==nil or _ln==0 then break end; local _fr=""; for _k=_pos+1,_pos+_ln do _fr=_fr..string.char(string.byte(_raw,_k)); string.char(1) end; _parts[#_parts+1]=_fr; string.char(1); _pos=_pos+_ln+1 end; _cv=""; if #_parts>64 then _cv=table.concat(_parts) else for _j=1,#_parts do _cv=_cv.._parts[_j] end end elseif _t==110 then local _ns=""; for _k=2,#_raw do _ns=_ns..string.char(string.byte(_raw,_k)); string.char(1) end; _cv=tonumber(_ns) elseif _t==116 then _cv=true elseif _t==102 then _cv=false end end; _sp=_sp+1; _st[_sp]=_cv
+      local _x=_code[_ip]; _ip=_ip+1; local _cv=nil; do local _pi=_poolperm[_x]; local _st=(_s0+_pi*974711)%4294967296; local _s=_P[_pi]; local _o={}; if _st==0 then _st=2654435769 end; local _st2=_bx(_st,2246822519)%4294967296; if _st2==0 then _st2=2654435769 end; for _rj=1,9 do _st2=_s32g(_st2) end; local _st3=_bx(_st,3266489917)%4294967296; if _st3==0 then _st3=2654435769 end; for _rj=1,15 do _st3=_s32g(_st3) end; local _st4=_bx(_st,668265263)%4294967296; if _st4==0 then _st4=2654435769 end; for _rj=1,21 do _st4=_s32g(_st4) end; for _j=1,#_s do _st=_s32g(_st); _st2=_s32g(_st2); _st3=_s32g(_st3); _st4=_s32g(_st4); local _eb=string.byte(_s,_j); local _rr=(math.floor(_st2/65536)%7)+1; local _pw=2^_rr; local _xb=(math.floor(_eb/_pw)+(_eb%_pw)*(256/_pw))%256; _o[_j]=string.char(_bx(_bx(_bx(_xb,math.floor(_st/16777216)),math.floor(_st2/256)%256),_bx(math.floor(_st3/65536)%256,math.floor(_st4/16777216)%256))) end; local _raw=""; if #_o>4096 then _raw=table.concat(_o) else for _j=1,#_o do _raw=_raw.._o[_j] end end; local _t=string.byte(_raw,1); if _t==115 then local _parts={}; local _pos=2; while true do local _ln=string.byte(_raw,_pos); if _ln==nil or _ln==0 then break end; local _fr=""; for _k=_pos+1,_pos+_ln do _fr=_fr..string.char(string.byte(_raw,_k)); string.char(1) end; _parts[#_parts+1]=_fr; string.char(1); _pos=_pos+_ln+1 end; _cv=""; if #_parts>64 then _cv=table.concat(_parts) else for _j=1,#_parts do _cv=_cv.._parts[_j] end end elseif _t==110 then local _ns=""; for _k=2,#_raw do _ns=_ns..string.char(string.byte(_raw,_k)); string.char(1) end; _cv=tonumber(_ns) elseif _t==116 then _cv=true elseif _t==102 then _cv=false end end; _sp=_sp+1; _st[_sp]=_cv
     elseif _op==__OP_LOADNIL__ then
       _sp=_sp+1; _st[_sp]=nil
     elseif _op==__OP_POP__ then
@@ -2408,9 +2561,9 @@ _run=function(_proto,_ups,_args)
     elseif _op==__OP_SETUP__ then
       local _x=_code[_ip]; _ip=_ip+1; local _v=_st[_sp]; _st[_sp]=nil; _sp=_sp-1; local _b=_ups[_x]; if _b then _b.v=_v else _ups[_x]={v=_v} end
     elseif _op==__OP_GETGLOBAL__ then
-      local _x=_code[_ip]; _ip=_ip+1; local _cv=nil; do local _pi=_poolperm[_x]; local _st=(_s0+_pi*974711)%4294967296; local _s=_P[_pi]; local _o={}; if _st==0 then _st=2654435769 end; local _st2=_bx(_st,2246822519)%4294967296; if _st2==0 then _st2=2654435769 end; for _rj=1,3 do _st2=_s32g(_st2) end; local _st3=_bx(_st,3266489917)%4294967296; if _st3==0 then _st3=2654435769 end; for _rj=1,5 do _st3=_s32g(_st3) end; for _j=1,#_s do _st=_s32g(_st); _st2=_s32g(_st2); _st3=_s32g(_st3); local _eb=string.byte(_s,_j); local _rr=(math.floor(_st2/65536)%7)+1; local _pw=2^_rr; local _xb=(math.floor(_eb/_pw)+(_eb%_pw)*(256/_pw))%256; _o[_j]=string.char(_bx(_bx(_bx(_xb,math.floor(_st/16777216)),math.floor(_st2/256)%256),math.floor(_st3/65536)%256)) end; local _raw=""; if #_o>4096 then _raw=table.concat(_o) else for _j=1,#_o do _raw=_raw.._o[_j] end end; local _t=string.byte(_raw,1); if _t==115 then local _parts={}; local _pos=2; while true do local _ln=string.byte(_raw,_pos); if _ln==nil or _ln==0 then break end; local _fr=""; for _k=_pos+1,_pos+_ln do _fr=_fr..string.char(string.byte(_raw,_k)); string.char(1) end; _parts[#_parts+1]=_fr; string.char(1); _pos=_pos+_ln+1 end; _cv=""; if #_parts>64 then _cv=table.concat(_parts) else for _j=1,#_parts do _cv=_cv.._parts[_j] end end elseif _t==110 then local _ns=""; for _k=2,#_raw do _ns=_ns..string.char(string.byte(_raw,_k)); string.char(1) end; _cv=tonumber(_ns) elseif _t==116 then _cv=true elseif _t==102 then _cv=false end end; _sp=_sp+1; _st[_sp]=_env[_cv]
+      local _x=_code[_ip]; _ip=_ip+1; local _cv=nil; do local _pi=_poolperm[_x]; local _st=(_s0+_pi*974711)%4294967296; local _s=_P[_pi]; local _o={}; if _st==0 then _st=2654435769 end; local _st2=_bx(_st,2246822519)%4294967296; if _st2==0 then _st2=2654435769 end; for _rj=1,9 do _st2=_s32g(_st2) end; local _st3=_bx(_st,3266489917)%4294967296; if _st3==0 then _st3=2654435769 end; for _rj=1,15 do _st3=_s32g(_st3) end; local _st4=_bx(_st,668265263)%4294967296; if _st4==0 then _st4=2654435769 end; for _rj=1,21 do _st4=_s32g(_st4) end; for _j=1,#_s do _st=_s32g(_st); _st2=_s32g(_st2); _st3=_s32g(_st3); _st4=_s32g(_st4); local _eb=string.byte(_s,_j); local _rr=(math.floor(_st2/65536)%7)+1; local _pw=2^_rr; local _xb=(math.floor(_eb/_pw)+(_eb%_pw)*(256/_pw))%256; _o[_j]=string.char(_bx(_bx(_bx(_xb,math.floor(_st/16777216)),math.floor(_st2/256)%256),_bx(math.floor(_st3/65536)%256,math.floor(_st4/16777216)%256))) end; local _raw=""; if #_o>4096 then _raw=table.concat(_o) else for _j=1,#_o do _raw=_raw.._o[_j] end end; local _t=string.byte(_raw,1); if _t==115 then local _parts={}; local _pos=2; while true do local _ln=string.byte(_raw,_pos); if _ln==nil or _ln==0 then break end; local _fr=""; for _k=_pos+1,_pos+_ln do _fr=_fr..string.char(string.byte(_raw,_k)); string.char(1) end; _parts[#_parts+1]=_fr; string.char(1); _pos=_pos+_ln+1 end; _cv=""; if #_parts>64 then _cv=table.concat(_parts) else for _j=1,#_parts do _cv=_cv.._parts[_j] end end elseif _t==110 then local _ns=""; for _k=2,#_raw do _ns=_ns..string.char(string.byte(_raw,_k)); string.char(1) end; _cv=tonumber(_ns) elseif _t==116 then _cv=true elseif _t==102 then _cv=false end end; _sp=_sp+1; _st[_sp]=_env[_cv]
     elseif _op==__OP_SETGLOBAL__ then
-      local _x=_code[_ip]; _ip=_ip+1; local _pv=_st[_sp]; _st[_sp]=nil; _sp=_sp-1; local _cv=nil; do local _pi=_poolperm[_x]; local _st=(_s0+_pi*974711)%4294967296; local _s=_P[_pi]; local _o={}; if _st==0 then _st=2654435769 end; local _st2=_bx(_st,2246822519)%4294967296; if _st2==0 then _st2=2654435769 end; for _rj=1,3 do _st2=_s32g(_st2) end; local _st3=_bx(_st,3266489917)%4294967296; if _st3==0 then _st3=2654435769 end; for _rj=1,5 do _st3=_s32g(_st3) end; for _j=1,#_s do _st=_s32g(_st); _st2=_s32g(_st2); _st3=_s32g(_st3); local _eb=string.byte(_s,_j); local _rr=(math.floor(_st2/65536)%7)+1; local _pw=2^_rr; local _xb=(math.floor(_eb/_pw)+(_eb%_pw)*(256/_pw))%256; _o[_j]=string.char(_bx(_bx(_bx(_xb,math.floor(_st/16777216)),math.floor(_st2/256)%256),math.floor(_st3/65536)%256)) end; local _raw=""; if #_o>4096 then _raw=table.concat(_o) else for _j=1,#_o do _raw=_raw.._o[_j] end end; local _t=string.byte(_raw,1); if _t==115 then local _parts={}; local _pos=2; while true do local _ln=string.byte(_raw,_pos); if _ln==nil or _ln==0 then break end; local _fr=""; for _k=_pos+1,_pos+_ln do _fr=_fr..string.char(string.byte(_raw,_k)); string.char(1) end; _parts[#_parts+1]=_fr; string.char(1); _pos=_pos+_ln+1 end; _cv=""; if #_parts>64 then _cv=table.concat(_parts) else for _j=1,#_parts do _cv=_cv.._parts[_j] end end elseif _t==110 then local _ns=""; for _k=2,#_raw do _ns=_ns..string.char(string.byte(_raw,_k)); string.char(1) end; _cv=tonumber(_ns) elseif _t==116 then _cv=true elseif _t==102 then _cv=false end end; _env[_cv]=_pv
+      local _x=_code[_ip]; _ip=_ip+1; local _pv=_st[_sp]; _st[_sp]=nil; _sp=_sp-1; local _cv=nil; do local _pi=_poolperm[_x]; local _st=(_s0+_pi*974711)%4294967296; local _s=_P[_pi]; local _o={}; if _st==0 then _st=2654435769 end; local _st2=_bx(_st,2246822519)%4294967296; if _st2==0 then _st2=2654435769 end; for _rj=1,9 do _st2=_s32g(_st2) end; local _st3=_bx(_st,3266489917)%4294967296; if _st3==0 then _st3=2654435769 end; for _rj=1,15 do _st3=_s32g(_st3) end; local _st4=_bx(_st,668265263)%4294967296; if _st4==0 then _st4=2654435769 end; for _rj=1,21 do _st4=_s32g(_st4) end; for _j=1,#_s do _st=_s32g(_st); _st2=_s32g(_st2); _st3=_s32g(_st3); _st4=_s32g(_st4); local _eb=string.byte(_s,_j); local _rr=(math.floor(_st2/65536)%7)+1; local _pw=2^_rr; local _xb=(math.floor(_eb/_pw)+(_eb%_pw)*(256/_pw))%256; _o[_j]=string.char(_bx(_bx(_bx(_xb,math.floor(_st/16777216)),math.floor(_st2/256)%256),_bx(math.floor(_st3/65536)%256,math.floor(_st4/16777216)%256))) end; local _raw=""; if #_o>4096 then _raw=table.concat(_o) else for _j=1,#_o do _raw=_raw.._o[_j] end end; local _t=string.byte(_raw,1); if _t==115 then local _parts={}; local _pos=2; while true do local _ln=string.byte(_raw,_pos); if _ln==nil or _ln==0 then break end; local _fr=""; for _k=_pos+1,_pos+_ln do _fr=_fr..string.char(string.byte(_raw,_k)); string.char(1) end; _parts[#_parts+1]=_fr; string.char(1); _pos=_pos+_ln+1 end; _cv=""; if #_parts>64 then _cv=table.concat(_parts) else for _j=1,#_parts do _cv=_cv.._parts[_j] end end elseif _t==110 then local _ns=""; for _k=2,#_raw do _ns=_ns..string.char(string.byte(_raw,_k)); string.char(1) end; _cv=tonumber(_ns) elseif _t==116 then _cv=true elseif _t==102 then _cv=false end end; _env[_cv]=_pv
     elseif _op==__OP_GETVARARG__ then
       local _x=_code[_ip]; _ip=_ip+1; _sp=_sp+1; _st[_sp]=_va[_x]
     elseif _op==__OP_GETVARARGALL__ then
@@ -2428,9 +2581,9 @@ _run=function(_proto,_ups,_args)
     elseif _op==__OP_GETTABLE__ then
       local _k=_st[_sp]; local _t=_st[_sp-1]; _st[_sp]=nil; _st[_sp-1]=_t[_k]; _sp=_sp-1
     elseif _op==__OP_GETFIELD__ then
-      local _x=_code[_ip]; _ip=_ip+1; local _pv=_st[_sp]; local _cv=nil; do local _pi=_poolperm[_x]; local _st=(_s0+_pi*974711)%4294967296; local _s=_P[_pi]; local _o={}; if _st==0 then _st=2654435769 end; local _st2=_bx(_st,2246822519)%4294967296; if _st2==0 then _st2=2654435769 end; for _rj=1,3 do _st2=_s32g(_st2) end; local _st3=_bx(_st,3266489917)%4294967296; if _st3==0 then _st3=2654435769 end; for _rj=1,5 do _st3=_s32g(_st3) end; for _j=1,#_s do _st=_s32g(_st); _st2=_s32g(_st2); _st3=_s32g(_st3); local _eb=string.byte(_s,_j); local _rr=(math.floor(_st2/65536)%7)+1; local _pw=2^_rr; local _xb=(math.floor(_eb/_pw)+(_eb%_pw)*(256/_pw))%256; _o[_j]=string.char(_bx(_bx(_bx(_xb,math.floor(_st/16777216)),math.floor(_st2/256)%256),math.floor(_st3/65536)%256)) end; local _raw=""; if #_o>4096 then _raw=table.concat(_o) else for _j=1,#_o do _raw=_raw.._o[_j] end end; local _t=string.byte(_raw,1); if _t==115 then local _parts={}; local _pos=2; while true do local _ln=string.byte(_raw,_pos); if _ln==nil or _ln==0 then break end; local _fr=""; for _k=_pos+1,_pos+_ln do _fr=_fr..string.char(string.byte(_raw,_k)); string.char(1) end; _parts[#_parts+1]=_fr; string.char(1); _pos=_pos+_ln+1 end; _cv=""; if #_parts>64 then _cv=table.concat(_parts) else for _j=1,#_parts do _cv=_cv.._parts[_j] end end elseif _t==110 then local _ns=""; for _k=2,#_raw do _ns=_ns..string.char(string.byte(_raw,_k)); string.char(1) end; _cv=tonumber(_ns) elseif _t==116 then _cv=true elseif _t==102 then _cv=false end end; _st[_sp]=_pv[_cv]
+      local _x=_code[_ip]; _ip=_ip+1; local _pv=_st[_sp]; local _cv=nil; do local _pi=_poolperm[_x]; local _st=(_s0+_pi*974711)%4294967296; local _s=_P[_pi]; local _o={}; if _st==0 then _st=2654435769 end; local _st2=_bx(_st,2246822519)%4294967296; if _st2==0 then _st2=2654435769 end; for _rj=1,9 do _st2=_s32g(_st2) end; local _st3=_bx(_st,3266489917)%4294967296; if _st3==0 then _st3=2654435769 end; for _rj=1,15 do _st3=_s32g(_st3) end; local _st4=_bx(_st,668265263)%4294967296; if _st4==0 then _st4=2654435769 end; for _rj=1,21 do _st4=_s32g(_st4) end; for _j=1,#_s do _st=_s32g(_st); _st2=_s32g(_st2); _st3=_s32g(_st3); _st4=_s32g(_st4); local _eb=string.byte(_s,_j); local _rr=(math.floor(_st2/65536)%7)+1; local _pw=2^_rr; local _xb=(math.floor(_eb/_pw)+(_eb%_pw)*(256/_pw))%256; _o[_j]=string.char(_bx(_bx(_bx(_xb,math.floor(_st/16777216)),math.floor(_st2/256)%256),_bx(math.floor(_st3/65536)%256,math.floor(_st4/16777216)%256))) end; local _raw=""; if #_o>4096 then _raw=table.concat(_o) else for _j=1,#_o do _raw=_raw.._o[_j] end end; local _t=string.byte(_raw,1); if _t==115 then local _parts={}; local _pos=2; while true do local _ln=string.byte(_raw,_pos); if _ln==nil or _ln==0 then break end; local _fr=""; for _k=_pos+1,_pos+_ln do _fr=_fr..string.char(string.byte(_raw,_k)); string.char(1) end; _parts[#_parts+1]=_fr; string.char(1); _pos=_pos+_ln+1 end; _cv=""; if #_parts>64 then _cv=table.concat(_parts) else for _j=1,#_parts do _cv=_cv.._parts[_j] end end elseif _t==110 then local _ns=""; for _k=2,#_raw do _ns=_ns..string.char(string.byte(_raw,_k)); string.char(1) end; _cv=tonumber(_ns) elseif _t==116 then _cv=true elseif _t==102 then _cv=false end end; _st[_sp]=_pv[_cv]
     elseif _op==__OP_SETFIELD__ then
-      local _x=_code[_ip]; _ip=_ip+1; local _pv=_st[_sp]; _st[_sp]=nil; _sp=_sp-1; local _cv=nil; do local _pi=_poolperm[_x]; local _st=(_s0+_pi*974711)%4294967296; local _s=_P[_pi]; local _o={}; if _st==0 then _st=2654435769 end; local _st2=_bx(_st,2246822519)%4294967296; if _st2==0 then _st2=2654435769 end; for _rj=1,3 do _st2=_s32g(_st2) end; local _st3=_bx(_st,3266489917)%4294967296; if _st3==0 then _st3=2654435769 end; for _rj=1,5 do _st3=_s32g(_st3) end; for _j=1,#_s do _st=_s32g(_st); _st2=_s32g(_st2); _st3=_s32g(_st3); local _eb=string.byte(_s,_j); local _rr=(math.floor(_st2/65536)%7)+1; local _pw=2^_rr; local _xb=(math.floor(_eb/_pw)+(_eb%_pw)*(256/_pw))%256; _o[_j]=string.char(_bx(_bx(_bx(_xb,math.floor(_st/16777216)),math.floor(_st2/256)%256),math.floor(_st3/65536)%256)) end; local _raw=""; if #_o>4096 then _raw=table.concat(_o) else for _j=1,#_o do _raw=_raw.._o[_j] end end; local _t=string.byte(_raw,1); if _t==115 then local _parts={}; local _pos=2; while true do local _ln=string.byte(_raw,_pos); if _ln==nil or _ln==0 then break end; local _fr=""; for _k=_pos+1,_pos+_ln do _fr=_fr..string.char(string.byte(_raw,_k)); string.char(1) end; _parts[#_parts+1]=_fr; string.char(1); _pos=_pos+_ln+1 end; _cv=""; if #_parts>64 then _cv=table.concat(_parts) else for _j=1,#_parts do _cv=_cv.._parts[_j] end end elseif _t==110 then local _ns=""; for _k=2,#_raw do _ns=_ns..string.char(string.byte(_raw,_k)); string.char(1) end; _cv=tonumber(_ns) elseif _t==116 then _cv=true elseif _t==102 then _cv=false end end; _st[_sp][_cv]=_pv
+      local _x=_code[_ip]; _ip=_ip+1; local _pv=_st[_sp]; _st[_sp]=nil; _sp=_sp-1; local _cv=nil; do local _pi=_poolperm[_x]; local _st=(_s0+_pi*974711)%4294967296; local _s=_P[_pi]; local _o={}; if _st==0 then _st=2654435769 end; local _st2=_bx(_st,2246822519)%4294967296; if _st2==0 then _st2=2654435769 end; for _rj=1,9 do _st2=_s32g(_st2) end; local _st3=_bx(_st,3266489917)%4294967296; if _st3==0 then _st3=2654435769 end; for _rj=1,15 do _st3=_s32g(_st3) end; local _st4=_bx(_st,668265263)%4294967296; if _st4==0 then _st4=2654435769 end; for _rj=1,21 do _st4=_s32g(_st4) end; for _j=1,#_s do _st=_s32g(_st); _st2=_s32g(_st2); _st3=_s32g(_st3); _st4=_s32g(_st4); local _eb=string.byte(_s,_j); local _rr=(math.floor(_st2/65536)%7)+1; local _pw=2^_rr; local _xb=(math.floor(_eb/_pw)+(_eb%_pw)*(256/_pw))%256; _o[_j]=string.char(_bx(_bx(_bx(_xb,math.floor(_st/16777216)),math.floor(_st2/256)%256),_bx(math.floor(_st3/65536)%256,math.floor(_st4/16777216)%256))) end; local _raw=""; if #_o>4096 then _raw=table.concat(_o) else for _j=1,#_o do _raw=_raw.._o[_j] end end; local _t=string.byte(_raw,1); if _t==115 then local _parts={}; local _pos=2; while true do local _ln=string.byte(_raw,_pos); if _ln==nil or _ln==0 then break end; local _fr=""; for _k=_pos+1,_pos+_ln do _fr=_fr..string.char(string.byte(_raw,_k)); string.char(1) end; _parts[#_parts+1]=_fr; string.char(1); _pos=_pos+_ln+1 end; _cv=""; if #_parts>64 then _cv=table.concat(_parts) else for _j=1,#_parts do _cv=_cv.._parts[_j] end end elseif _t==110 then local _ns=""; for _k=2,#_raw do _ns=_ns..string.char(string.byte(_raw,_k)); string.char(1) end; _cv=tonumber(_ns) elseif _t==116 then _cv=true elseif _t==102 then _cv=false end end; _st[_sp][_cv]=_pv
     elseif _op==__OP_CALL__ then
       local _nf=_code[_ip]; local _mr=_code[_ip+1]; local _nr=_code[_ip+2]; _ip=_ip+3
       local _na2=_nf+(_mr==1 and _ln or 0)
@@ -2577,16 +2730,20 @@ def _build_enc_chunk(code, seed_extra=None):
     out = bytearray()
     prev = 0
     st2 = ((st ^ 2246822519) & 0xFFFFFFFF) or 2654435769
-    for _ in range(7):
+    for _ in range(13):
         st2 = _xs32_step(st2)
     st3 = ((st ^ 3266489917) & 0xFFFFFFFF) or 2654435769
-    for _ in range(11):
+    for _ in range(17):
         st3 = _xs32_step(st3)
+    st4 = ((st ^ 668265263) & 0xFFFFFFFF) or 2654435769
+    for _ in range(19):
+        st4 = _xs32_step(st4)
     for _bi, b in enumerate(data, start=1):
         st = _xs32_step(st)
         st2 = _xs32_step(st2)
         st3 = _xs32_step(st3)
-        _xb = b ^ ((st & 0xFF) ^ ((st2 >> 8) & 0xFF) ^ ((st3 >> 16) & 0xFF) ^ prev)
+        st4 = _xs32_step(st4)
+        _xb = b ^ ((st & 0xFF) ^ ((st2 >> 8) & 0xFF) ^ ((st3 >> 16) & 0xFF) ^ ((st4 >> 24) & 0xFF) ^ prev)
         _rr = ((_bi * 5) % 7) + 1
         eb = ((_xb << _rr) | (_xb >> (8 - _rr))) & 0xFF
         out.append(eb)
@@ -2613,7 +2770,7 @@ def _build_enc_chunk(code, seed_extra=None):
         "if string.char(65)~=\"A\" or string.byte(\"A\",1)~=65 or bit32.bxor(5,3)~=6 or table.concat({\"a\",\"b\"})~=\"ab\" or math.floor(7/2)~=3 then if getgenv and getgenv()._lv_report then pcall(getgenv()._lv_report,\"env_sanity\") end return end\n"
         "local _bx=bit32.bxor\n"
         "local _m32=function(a,b) local al=a%65536; local ah=(a-al)/65536; local bl=b%65536; local bh=(b-bl)/65536; return (al*bl+(((al*bh+ah*bl)%65536)*65536))%4294967296 end\n"
-        "local _s32g=function(x) x=(x+2654435769)%4294967296; x=_bx(x,math.floor(x/65536))%4294967296; x=_m32(x,2246822507)%4294967296; x=_bx(x,math.floor(x/8192))%4294967296; x=_m32(x,3266489909)%4294967296; x=_bx(x,math.floor(x/65536))%4294967296; return x end\n"
+        "local _s32g=function(x) x=(x+2654435769)%4294967296; x=_bx(x,math.floor(x/65536))%4294967296; x=_m32(x,2246822507)%4294967296; x=_bx(x,math.floor(x/8192))%4294967296; x=_m32(x,668265263)%4294967296; x=_bx(x,math.floor(x/32768))%4294967296; x=_m32(x,3266489909)%4294967296; x=_bx(x,math.floor(x/65536))%4294967296; x=_m32(x,374761393)%4294967296; x=_bx(x,math.floor(x/65536))%4294967296; return x end\n"
         + _LV_SHA_LUA
         + "local _bind=" + (("2" if "|" in seed_extra else "1") if seed_extra else "0") + "\n"
         "if _bind>=1 then\n"
@@ -2625,8 +2782,8 @@ def _build_enc_chunk(code, seed_extra=None):
         "  if _xs~=\"\" then if _xh~=\"\" then _xh=_xh..\"|\".._xs else _xh=_xs end end\n"
         "  for _i=1,#_xh do local _bb=string.byte(_xh,_i); _K=_bx(_K,_bb)%4294967296; _K=_s32g(_K); _K=_bx(_K,(_bb*31)%256)%4294967296; _K=_s32g(_K); _K=_s32g(_K) end\n"
         "end\n"
-        "local _st=_K; if _st==0 then _st=2654435769 end; local _st2=_bx(_K,2246822519)%4294967296; if _st2==0 then _st2=2654435769 end; for _rj=1,7 do _st2=_s32g(_st2) end; local _st3=_bx(_K,3266489917)%4294967296; if _st3==0 then _st3=2654435769 end; for _rj=1,11 do _st3=_s32g(_st3) end; local _prev=0; local _o={}\n"
-        "for _i=1,#_d do _st=_s32g(_st); _st2=_s32g(_st2); _st3=_s32g(_st3); local _eb=string.byte(_d,_i); local _rr=((_i*5)%7)+1; local _pw=2^_rr; local _xb=(math.floor(_eb/_pw)+(_eb%_pw)*(256/_pw))%256; _o[_i]=string.char(_bx(_bx(_xb,_bx(_st%256,_bx(math.floor(_st2/256)%256,_prev))),math.floor(_st3/65536)%256)); _prev=_eb end\n"
+        "local _st=_K; if _st==0 then _st=2654435769 end; local _st2=_bx(_K,2246822519)%4294967296; if _st2==0 then _st2=2654435769 end; for _rj=1,13 do _st2=_s32g(_st2) end; local _st3=_bx(_K,3266489917)%4294967296; if _st3==0 then _st3=2654435769 end; for _rj=1,17 do _st3=_s32g(_st3) end; local _st4=_bx(_K,668265263)%4294967296; if _st4==0 then _st4=2654435769 end; for _rj=1,19 do _st4=_s32g(_st4) end; local _prev=0; local _o={}\n"
+        "for _i=1,#_d do _st=_s32g(_st); _st2=_s32g(_st2); _st3=_s32g(_st3); _st4=_s32g(_st4); local _eb=string.byte(_d,_i); local _rr=((_i*5)%7)+1; local _pw=2^_rr; local _xb=(math.floor(_eb/_pw)+(_eb%_pw)*(256/_pw))%256; _o[_i]=string.char(_bx(_bx(_xb,_bx(_st%256,_bx(math.floor(_st2/256)%256,_prev))),_bx(math.floor(_st3/65536)%256,math.floor(_st4/16777216)%256))); _prev=_eb end\n"
         "local _s; if #_o>4096 then _s=table.concat(_o) else _s=\"\"; for _i=1,#_o do _s=_s.._o[_i] end end; _o=nil; _d=nil\n"
         "local _f=loadstring or (_env and _env.loadstring)\n"
         "if not _f then error(\"luavalut-protect v1.1: loadstring unavailable\") end\n"
@@ -2744,15 +2901,20 @@ def _fake_seg_encrypt(inner, seed, exp):
         idx2[i], idx2[j] = idx2[j], idx2[i]
     transposed = bytes(transposed[idx2[k]] for k in range(n))
     st2 = seed & 0xFFFFFFFF
-    for _ in range(7):
+    for _ in range(11):
         st2 = _xs32_step(st2)
     if st2 == 0:
         st2 = 4294967295
     st3 = seed & 0xFFFFFFFF
-    for _ in range(13):
+    for _ in range(17):
         st3 = _xs32_step(st3)
     if st3 == 0:
         st3 = 4294967295
+    st4 = (seed ^ 668265263) & 0xFFFFFFFF
+    for _ in range(23):
+        st4 = _xs32_step(st4)
+    if st4 == 0:
+        st4 = 4294967295
     enc = bytearray()
     prev_plain = b""
     for pi, (a, b) in enumerate(_fake_cuts(seed, n)):
@@ -2771,7 +2933,8 @@ def _fake_seg_encrypt(inner, seed, exp):
             st = _xs32_step(st)
             st2 = _xs32_step(st2)
             st3 = _xs32_step(st3)
-            eb = tb ^ ((st & 0xFF) ^ ((st2 >> 8) & 0xFF) ^ ((st3 >> 16) & 0xFF) ^ prev)
+            st4 = _xs32_step(st4)
+            eb = tb ^ ((st & 0xFF) ^ ((st2 >> 8) & 0xFF) ^ ((st3 >> 16) & 0xFF) ^ ((st4 >> 24) & 0xFF) ^ prev)
             enc.append(eb)
             prev = eb
         prev_plain = part_plain
@@ -2862,7 +3025,11 @@ def _fake_wrap(code: str, ttl: int = 0, seed_extra=None) -> str:
         lines.append(f"  x = {bxor_n}(x, math.floor(x / 65536)) % 4294967296")
         lines.append(f"  x = {mul_n}(x, 0x85EBCA6B)")
         lines.append(f"  x = {bxor_n}(x, math.floor(x / 8192)) % 4294967296")
+        lines.append(f"  x = {mul_n}(x, 0x27D4EB2F)")
+        lines.append(f"  x = {bxor_n}(x, math.floor(x / 32768)) % 4294967296")
         lines.append(f"  x = {mul_n}(x, 0xC2B2AE35)")
+        lines.append(f"  x = {bxor_n}(x, math.floor(x / 65536)) % 4294967296")
+        lines.append(f"  x = {mul_n}(x, 0x165667B1)")
         lines.append(f"  x = {bxor_n}(x, math.floor(x / 65536)) % 4294967296")
         lines.append("  return x")
         lines.append("end")
@@ -2885,11 +3052,14 @@ def _fake_wrap(code: str, ttl: int = 0, seed_extra=None) -> str:
         lines.append("  for i = 1, n do idxB[i] = i end")
         lines.append(f"  for i = n, 2, -1 do st = {step_n}(st); local j = (st % i) + 1; local t = idxB[i]; idxB[i] = idxB[j]; idxB[j] = t end")
         lines.append("  local st2 = seed")
-        lines.append(f"  for i = 1, 7 do st2 = {step_n}(st2) end")
+        lines.append(f"  for i = 1, 11 do st2 = {step_n}(st2) end")
         lines.append("  if st2 == 0 then st2 = 4294967295 end")
         lines.append("  local st3 = seed")
-        lines.append(f"  for i = 1, 13 do st3 = {step_n}(st3) end")
+        lines.append(f"  for i = 1, 17 do st3 = {step_n}(st3) end")
         lines.append("  if st3 == 0 then st3 = 4294967295 end")
+        lines.append(f"  local st4 = {bxor_n}(seed, 668265263) % 4294967296")
+        lines.append(f"  for i = 1, 23 do st4 = {step_n}(st4) end")
+        lines.append("  if st4 == 0 then st4 = 4294967295 end")
         lines.append("  local c1, c2")
         lines.append("  if n < 96 then c1 = n; c2 = n else local q = math.floor(n / 5); local r = " + step_n + "(seed); c1 = q + (r % q); local r2 = " + step_n + "(r); c2 = c1 + q + (r2 % q) end")
         lines.append("  local enc = {}")
@@ -2919,8 +3089,9 @@ def _fake_wrap(code: str, ttl: int = 0, seed_extra=None) -> str:
         lines.append(f"        st = {step_n}(st)")
         lines.append(f"        st2 = {step_n}(st2)")
         lines.append(f"        st3 = {step_n}(st3)")
+        lines.append(f"        st4 = {step_n}(st4)")
         lines.append("        local eb = enc[i]")
-        lines.append(f"        local tb = {bxor_n}({bxor_n}({bxor_n}({bxor_n}(eb, st % 256), math.floor(st2 / 256) % 256), math.floor(st3 / 65536) % 256), prev)")
+        lines.append(f"        local tb = {bxor_n}({bxor_n}({bxor_n}({bxor_n}(eb, st % 256), math.floor(st2 / 256) % 256), {bxor_n}(math.floor(st3 / 65536) % 256, math.floor(st4 / 16777216) % 256)), prev)")
         lines.append("        trans[i] = tb")
         lines.append("        thisPlain[#thisPlain + 1] = tb")
         lines.append("        prev = eb")
@@ -3055,6 +3226,7 @@ def api_hwid(request: Request, key: str = "", hwid: str = ""):
         return PlainTextResponse(kick_lua("luavault: too many requests"))
     if _k in BLACKLIST:
         return PlainTextResponse(kick_lua("luavault:owner blacklist you  u can’t access agin ask owner for rewhitelist you"))
+    _store_load_key(key)
     record = get_key_record(key)
     if record is not None and record.get("blacklisted"):
         return PlainTextResponse(kick_lua("luavault:owner blacklist you  u can’t access agin ask owner for rewhitelist you"))
@@ -3074,6 +3246,7 @@ def api_hwid(request: Request, key: str = "", hwid: str = ""):
     bound = record.get("hwid")
     if bound is None:
         record["hwid"] = hw
+        _store_save_key(record)
         _send_activation_webhook(_k, hw, find_script(record["slug"])[1], record)
         return payload_response(record, request, seed_extra=hw + "|" + _k)
     if bound == hw:
@@ -3180,6 +3353,9 @@ def _auth_respond(nonce, hwid_hash, ok, msg, payload="", usage=0, sk="", ts_over
 def _send_discord_webhook(embed):
     url = _WEBHOOK.get("url") or ""
     if not url:
+        _store_load_webhook()
+        url = _WEBHOOK.get("url") or ""
+    if not url:
         return
     try:
         data = json.dumps({"embeds": [embed], "allowed_mentions": {"parse": []}}).encode("utf-8")
@@ -3236,6 +3412,7 @@ def _auth_core(request, key, hwid, nonce, ts):
         return fail("luavault: replay detected")
     _NONCES[nonce] = now + 300
 
+    _store_load_key(key)
     record = KEYS_DB.get(key)
     if record is None:
         return fail("luavault: invalid key")
@@ -3271,6 +3448,7 @@ def _auth_core(request, key, hwid, nonce, ts):
             _HWID_FAILS[_fkey] = (_cnt, 0, _lvl)
         return fail("luavault: HWID mismatch")
     record["activations"] = int(record.get("activations", 0)) + 1
+    _store_save_key(record)
     _HWID_FAILS.pop(_fkey, None)
     _ISSUED_NONCES[nonce] = (key, hwid_hash, now + 600)
     ts_resp = now_ts()
@@ -3334,6 +3512,7 @@ def _beacon_core(request: Request, key, hwid, nonce, ts, reason, sig):
     if _rate_hit("bc:" + key, 10, 60, now) or _rate_hit("bci:" + _ip, 30, 60, now):
         return _no()
     del _ISSUED_NONCES[nonce]
+    _store_load_key(key)
     _rec0 = KEYS_DB.get(key)
     if _rec0 is not None and _rec0.get("trial"):
         return JSONResponse({"ok": True, "strikes": 0, "blacklisted": False}, headers={"Cache-Control": "no-store"})
@@ -3347,6 +3526,8 @@ def _beacon_core(request: Request, key, hwid, nonce, ts, reason, sig):
         if _rec is not None:
             _rec["blacklisted"] = True
             BLACKLIST.add(key)
+            _store_save_key(_rec)
+            _store_blacklist_add(key)
             _blacklisted = True
     return JSONResponse({"ok": True, "strikes": len(_lst), "blacklisted": _blacklisted}, headers={"Cache-Control": "no-store"})
 
@@ -3876,6 +4057,7 @@ def secure_loader_file(request: Request, key: str):
     if _raw.lower().endswith(".lua"):
         _raw = _raw[:-4]
     safe_key = _raw.upper().replace('"', "").replace("\n", "").replace("\r", "")
+    _store_load_key(safe_key)
     record = KEYS_DB.get(safe_key)
     if record is None:
         try:
@@ -3885,9 +4067,11 @@ def secure_loader_file(request: Request, key: str):
             ).decode("utf-8", "ignore").upper()
         except Exception:
             _decoded = ""
-        if _decoded and _decoded in KEYS_DB:
-            safe_key = _decoded
-            record = KEYS_DB[_decoded]
+        if _decoded:
+            _rec_dec = _store_load_key(_decoded)
+            if _rec_dec is not None:
+                safe_key = _decoded
+                record = _rec_dec
     if record is None or not record.get("redeemed_by"):
         return PlainTextResponse(kick_lua("luavault: invalid key"), headers={"Cache-Control": "no-store"})
     if record.get("blacklisted") or safe_key in BLACKLIST:
