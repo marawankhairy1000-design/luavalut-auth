@@ -316,6 +316,7 @@ class GenerateKeyRequest(BaseModel):
     slug: str
     days: float = Field(..., ge=0.0001, le=36500)
     count: int = Field(default=1, ge=1, le=10)
+    trial: bool = False
 
 
 class RedeemKeyRequest(BaseModel):
@@ -361,6 +362,7 @@ def api_generate_key(payload: GenerateKeyRequest, request: Request):
             "expires_at": expires_ts,
             "expires_at_iso": expires_iso,
             "redeemed_by": None,
+            "trial": bool(payload.trial),
             "hwid": None,
             "activations": 0,
         }
@@ -3146,6 +3148,8 @@ def _sess_derive(key, nonce, ts, hwid_hash):
 
 def _auth_respond(nonce, hwid_hash, ok, msg, payload="", usage=0, sk="", ts_override=None, key=""):
     ts_now = ts_override if ts_override is not None else now_ts()
+    if not sk and key:
+        sk = _sess_derive(key, nonce, ts_now, hwid_hash)
     sig = _auth_sign(nonce, ts_now, hwid_hash, ok, msg, payload, sk, key)
 
     return JSONResponse(
@@ -3232,7 +3236,9 @@ def _auth_core(request, key, hwid, nonce, ts):
 
     bound = record.get("hwid_hash")
     _first_bind = False
-    if not bound:
+    if record.get("trial"):
+        pass
+    elif not bound:
         if record.get("hwid"):
             return fail("luavault: HWID mismatch")
         record["hwid_hash"] = hwid_hash
@@ -3812,8 +3818,14 @@ def loader_file(request: Request, key: str, t: str = "", e: str = ""):
         "-- luavault auth\n"
         f'local url = "{_base}"\n'
         f'local keychain = "{_enc_key}"\n'
-        'local script = loadstring(game:HttpGet(url .. "/internal/secure/" .. keychain))\n'
-        "script()\n"
+        'local _src = ""\n'
+        "for _try = 1, 3 do\n"
+        '    pcall(function() _src = game:HttpGet(url .. "/internal/secure/" .. keychain) end)\n'
+        '    if _src ~= "" and not string.find(_src, "invalid key", 1, true) then break end\n'
+        "    if _try < 3 then task.wait(1) end\n"
+        "end\n"
+        "local script = loadstring(_src)\n"
+        "if script then script() end\n"
     )
     return PlainTextResponse(_stub, headers={"Cache-Control": "no-store"})
 
