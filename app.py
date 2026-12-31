@@ -6,6 +6,8 @@
 رابطه الثابت:  https://luavalut-auth.vercel.app/raw/main
 """
 
+import hashlib
+import hmac
 import os
 import secrets
 import string
@@ -85,6 +87,36 @@ def kick_lua(message: str) -> str:
     )
 
 
+def loader_token(key: str, expires_unix: int) -> str:
+    return hmac.new(API_KEY.encode(), f"{key}:{expires_unix}".encode(), hashlib.sha256).hexdigest()[:32]
+
+
+def loader_expires_unix(record: dict) -> int:
+    if int(record.get("days", 0)) >= 36500:
+        return 4102444800  # 2100-01-01 — مفتاح Lifetime
+    return int(record.get("expires_at") or (now_ts() + 86400))
+
+
+def make_loader_url(record: dict) -> str:
+    key = record["key"]
+    e = loader_expires_unix(record)
+    t = loader_token(key, e)
+    base = (PUBLIC_BASE_URL or "").rstrip("/")
+    return f"{base}/files/v1/loaders/{key}.lua?t={t}&e={e}"
+
+
+def is_browser(request: Request) -> bool:
+    """المتصفحات بتبعت Mozilla في الـ User-Agent — Roblox والبوت لأ."""
+    return "Mozilla/" in (request.headers.get("user-agent", "") or "")
+
+
+def deny_browser(request: Request):
+    """لو الرابط اتفتح من متصفح نرد u cant access بدل الكود."""
+    if is_browser(request):
+        return PlainTextResponse("u cant access", status_code=403)
+    return None
+
+
 def public_key_info(record: dict) -> dict:
     hwid = record.get("hwid") or ""
     return {
@@ -101,6 +133,8 @@ def public_key_info(record: dict) -> dict:
         "hwid_bound": bool(hwid),
         "hwid_masked": (hwid[:8] + "...") if hwid else "",
         "activations": record.get("activations", 0),
+        "script_key": record["key"],
+        "loader_url": make_loader_url(record),
     }
 
 
@@ -148,6 +182,9 @@ def require_api_key(x_api_key: str = Header(default="")):
 
 @app.get("/", response_class=HTMLResponse)
 def home(request: Request):
+    denied = deny_browser(request)
+    if denied is not None:
+        return denied
     return f"""<!doctype html>
 <html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>{SITE_NAME}</title>
 <style>body{{font-family:system-ui,sans-serif;background:#0f1115;color:#eee;display:flex;
@@ -168,11 +205,17 @@ def health():
 @app.get("/loadstring", response_class=PlainTextResponse)
 def loadstring_line(request: Request):
     """افتح الرابط ده هيظهرلك سطر الـ loadstring جاهز للنسخ."""
+    denied = deny_browser(request)
+    if denied is not None:
+        return denied
     return make_loadstring("main", request)
 
 
 @app.get("/raw/{slug}", response_class=PlainTextResponse)
 def raw_script(slug: str, request: Request):
+    denied = deny_browser(request)
+    if denied is not None:
+        return denied
     slug, script = find_script(slug)
     if script is None:
         return PlainTextResponse(
@@ -348,6 +391,21 @@ def api_key_by_discord(payload: ByDiscordRequest):
     return {"ok": True, "info": public_key_info(matches[0])}
 
 
+@app.post("/api/keys/by-discord-status", dependencies=[Depends(require_api_key)])
+def api_key_by_discord_status(payload: ByDiscordRequest):
+    """أحدث مفتاح للمستخدم على البنل ده — حتى لو منتهي أو Blacklist. 404 لو عمره ما اتفعل له."""
+    slug = clean_slug(payload.slug)
+    matches = [
+        r for r in KEYS_DB.values()
+        if str(r.get("redeemed_by")) == str(payload.discord_id)
+        and r["slug"] == slug
+    ]
+    if not matches:
+        raise HTTPException(status_code=404, detail="Not whitelisted")
+    matches.sort(key=lambda r: r.get("created_at", ""), reverse=True)
+    return {"ok": True, "info": public_key_info(matches[0])}
+
+
 @app.post("/api/keys/info", dependencies=[Depends(require_api_key)])
 def api_key_info(payload: KeyActionRequest):
     record = get_key_record(payload.key)
@@ -381,6 +439,29 @@ def api_blacklist_key(payload: KeyActionRequest):
     return {"ok": True, "blacklisted": key}
 
 
+class BlacklistByDiscordRequest(BaseModel):
+    discord_id: str = Field(..., min_length=1, max_length=32)
+    slug: str | None = Field(default=None, max_length=64)  # اختياري: بنل معين — من غيره كل مفاتيح المستخدم
+
+
+@app.post("/api/keys/blacklist-by-discord", dependencies=[Depends(require_api_key)])
+def api_blacklist_by_discord(payload: BlacklistByDiscordRequest):
+    """بلاك ليست لكل مفاتيح المستخدم (أو مفاتيحه على بنل معين لو slug موجود)."""
+    slug_filter = clean_slug(payload.slug) if payload.slug else ""
+    rows = []
+    for key, rec in KEYS_DB.items():
+        if str(rec.get("redeemed_by")) != str(payload.discord_id):
+            continue
+        if slug_filter and rec["slug"] != slug_filter:
+            continue
+        if rec.get("blacklisted") or key in BLACKLIST:
+            continue
+        BLACKLIST.add(key)
+        rec["blacklisted"] = True
+        rows.append({"key": key, "slug": rec["slug"], "script_name": rec.get("script_name", "")})
+    return {"ok": True, "count": len(rows), "keys": rows}
+
+
 def payload_response(record: dict, request: Request):
     script = find_script(record["slug"])[1]
     if script is None:
@@ -393,10 +474,10 @@ def payload_response(record: dict, request: Request):
 @app.get("/api/hwid", response_class=PlainTextResponse)
 def api_hwid(request: Request, key: str = "", hwid: str = ""):
     if (key or "").strip().upper() in BLACKLIST:
-        return PlainTextResponse(kick_lua("Blacklist"))
+        return PlainTextResponse(kick_lua("luavault:blacklist user😂"))
     record = get_key_record(key)
     if record is not None and record.get("blacklisted"):
-        return PlainTextResponse(kick_lua("Blacklist"))
+        return PlainTextResponse(kick_lua("luavault:blacklist user😂"))
     if record is None or key_expired(record) or not record.get("redeemed_by"):
         return PlainTextResponse(kick_lua(MSG_NOT_WHITELISTED))
     hw = (hwid or "").strip()
@@ -411,10 +492,7 @@ def api_hwid(request: Request, key: str = "", hwid: str = ""):
     return PlainTextResponse(kick_lua(MSG_HWID_MISMATCH))
 
 
-@app.get("/loader", response_class=PlainTextResponse)
-def loader_stub(request: Request, key: str = ""):
-    safe_key = (key or "").strip().upper().replace('"', "").replace("\n", "").replace("\r", "")
-    base = base_url(request)
+def build_loader_lua(safe_key: str, base: str) -> str:
     lines = [
         f'local _key = "{safe_key}"',
         'local _hwid = "UNKNOWN"',
@@ -430,4 +508,42 @@ def loader_stub(request: Request, key: str = ""):
         "if _fn then _fn() end",
         "",
     ]
-    return PlainTextResponse("\n".join(lines), headers={"Cache-Control": "no-store"})
+    return "\n".join(lines)
+
+
+@app.get("/loader", response_class=PlainTextResponse)
+def loader_stub(request: Request, key: str = ""):
+    denied = deny_browser(request)
+    if denied is not None:
+        return denied
+    safe_key = (key or "").strip().upper().replace('"', "").replace("\n", "").replace("\r", "")
+    return PlainTextResponse(
+        build_loader_lua(safe_key, base_url(request)),
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@app.get("/files/v1/loaders/{key}", response_class=PlainTextResponse)
+def loader_file(request: Request, key: str, t: str = "", e: str = ""):
+    """رابط اللودر بصيغة: /files/v1/loaders/KEY.lua?t=TOKEN&e=EXPIRY — التوكن HMAC من الـ API_KEY."""
+    denied = deny_browser(request)
+    if denied is not None:
+        return denied
+    safe_key = (key or "").strip().upper()
+    if safe_key.endswith(".LUA"):
+        safe_key = safe_key[:-4]
+    safe_key = safe_key.replace('"', "").replace("\n", "").replace("\r", "")
+    if e:
+        try:
+            exp = int(e)
+        except (TypeError, ValueError):
+            exp = 0
+        if exp and exp < now_ts():
+            return PlainTextResponse(kick_lua("Expired"), headers={"Cache-Control": "no-store"})
+        if t and exp:
+            if not hmac.compare_digest(t.strip().lower(), loader_token(safe_key, exp)):
+                return PlainTextResponse(kick_lua("Invalid token"), headers={"Cache-Control": "no-store"})
+    return PlainTextResponse(
+        build_loader_lua(safe_key, base_url(request)),
+        headers={"Cache-Control": "no-store"},
+    )
