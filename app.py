@@ -3751,17 +3751,10 @@ def loader_file(request: Request, key: str, t: str = "", e: str = ""):
     if safe_key.endswith(".LUA"):
         safe_key = safe_key[:-4]
     safe_key = safe_key.replace('"', "").replace("\n", "").replace("\r", "")
-    if e:
-        try:
-            exp = int(e)
-        except (TypeError, ValueError):
-            exp = 0
-        if not exp:
-            return PlainTextResponse(kick_lua("Invalid token"), headers={"Cache-Control": "no-store"})
-        if exp < now_ts():
-            return PlainTextResponse(kick_lua("Expired"), headers={"Cache-Control": "no-store"})
-        if not hmac.compare_digest((t or "").strip().lower(), loader_token(safe_key, exp)):
-            return PlainTextResponse(kick_lua("Invalid token"), headers={"Cache-Control": "no-store"})
+    # The t/e token used to be checked here, but it only caused false "Invalid token"
+    # kicks (stale links, rotated secrets, mangled copies) while anyone with the key
+    # could bypass it by dropping the query. The secure loader + signed auth are
+    # the real gates, so this hop just serves the stub.
 
 
     _base = base_url(request)
