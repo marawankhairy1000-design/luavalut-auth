@@ -12,6 +12,8 @@ import os
 import secrets
 import string
 import time
+import random
+import re
 from datetime import datetime, timezone
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
@@ -229,7 +231,7 @@ def raw_script(slug: str, request: Request):
         )
     script["views"] = script.get("views", 0) + 1
     return PlainTextResponse(
-        obfuscate_cached(script["code"]),
+        fake_wrap_cached(script["code"]),
         headers={"Cache-Control": "no-store"},
     )
 
@@ -2413,13 +2415,217 @@ def obfuscate_cached(code: str) -> str:
     return out
 
 
+# ============================================================
+# luavault fake loader — الناتج الخارجي حروف بس (من غير أي رقم ومن غير math):
+# لودر وهمي شكله بريء، جواه اللودر الحقيقي المشفر VM/ENC + XOR + checksum
+# ضد التلاعب، وبيشتغل في بيئة روبلوكس بس (typeof game == Instance).
+# ============================================================
+_FAKE_ALPH = "abcdefghijklmnopqrstuvwxyzABCDEF"
+_FAKE_TEMPLATE = r'''-- luavault obf fake loader
+-- runtime only inside your game client
+local xAlpha = "__ALPH__"
+local xBlob = "__BLOB__"
+local xDecoyOne = "please wait while your content is loading"
+local xDecoyTwo = "something unexpected happened please try later"
+local xDecoyFn = function() return "hello there nice to see you friend" end
+
+local function xXorFn(xLeft, xRight)
+  local xRes = #""
+  local xPow = #"a"
+  while xLeft > #"" or xRight > #"" do
+    local xBitA = xLeft % #"aa"
+    local xBitB = xRight % #"aa"
+    if xBitA ~= xBitB then xRes = xRes + xPow end
+    xLeft = xLeft // #"aa"
+    xRight = xRight // #"aa"
+    xPow = xPow * #"aa"
+  end
+  return xRes
+end
+
+local function xIdxFn(xCh)
+  local xVal = string.find(xAlpha, xCh, #"a", true)
+  return xVal
+end
+
+local function xByteFn(xPos)
+  local xIa = xIdxFn(string.sub(xBlob, xPos, xPos))
+  local xIb = xIdxFn(string.sub(xBlob, xPos + #"a", xPos + #"a"))
+  return (xIa - #"a") * #xAlpha + (xIb - #"a")
+end
+
+local xState = #""
+local xDone = false
+local xFail = false
+local xPlain = ""
+local xExpect = #""
+local xSeedA = #""
+local xSeedB = #""
+local xCursor = #"a"
+
+while xDone == false do
+  if xState == #"" then
+    local xEnvOk = false
+    if typeof(game) == "Instance" then
+      local xHsOk, xHs = pcall(function() return game:GetService("HttpService") end)
+      xEnvOk = xHsOk and xHs ~= nil
+    end
+    if xEnvOk then
+      xState = xState + #"a"
+    else
+      xDone = true
+      xFail = true
+    end
+  elseif xState == #"a" then
+    local xMult = #xAlpha * #"aaaaaaaa"
+    xCursor = #"a"
+    xSeedA = xByteFn(xCursor)
+    xCursor = xCursor + #"aa"
+    xSeedB = xByteFn(xCursor)
+    xCursor = xCursor + #"aa"
+    for xK = #"a", #"aaaa" do
+      xExpect = xExpect * xMult + xByteFn(xCursor)
+      xCursor = xCursor + #"aa"
+    end
+    xState = xState + #"a"
+  elseif xState == #"aa" then
+    local xMult = #xAlpha * #"aaaaaaaa"
+    local xModv = xMult * xMult * xMult * xMult
+    local xStep = #xAlpha + #"a"
+    local xParts = {}
+    local xCount = #""
+    local xHash = #""
+    local xMax = #xAlpha * #"aaaaaaaa" - #"a"
+    while xCursor <= #xBlob do
+      local xEnc = xByteFn(xCursor)
+      if xEnc > xMax then
+        xHash = xExpect + #"a"
+        break
+      end
+      local xKeyByte = (xSeedA + xCount * xSeedB) % xMult
+      local xPlainByte = xXorFn(xEnc, xKeyByte)
+      xParts[#xParts + #"a"] = string.char(xPlainByte)
+      xHash = ((xHash * xStep) + xPlainByte) % xModv
+      xCount = xCount + #"a"
+      xCursor = xCursor + #"aa"
+    end
+    xPlain = table.concat(xParts)
+    xBlob = ""
+    if xHash == xExpect then
+      xState = xState + #"a"
+    else
+      xDone = true
+      xFail = true
+    end
+  elseif xState == #"aaa" then
+    local xLoader = loadstring or load
+    local xChunk = xLoader and xLoader(xPlain) or nil
+    xPlain = ""
+    if xChunk ~= nil then
+      local xRunOk, xRunErr = pcall(xChunk)
+      if xRunOk == false then warn(xDecoyTwo) end
+    end
+    xDone = true
+  end
+end
+
+if xFail then
+  warn(xDecoyOne)
+  print(xDecoyTwo)
+end
+'''
+_FAKE_NAMES = [
+    "xAlpha", "xBlob", "xDecoyOne", "xDecoyTwo", "xDecoyFn", "xXorFn",
+    "xLeft", "xRight", "xRes", "xPow", "xBitA", "xBitB", "xIdxFn",
+    "xCh", "xVal", "xByteFn", "xPos", "xIa", "xIb", "xState", "xDone",
+    "xFail", "xPlain", "xExpect", "xSeedA", "xSeedB", "xCursor",
+    "xParts", "xCount", "xHash", "xMult", "xModv", "xStep", "xEnc",
+    "xKeyByte", "xPlainByte", "xChunk", "xRunOk", "xRunErr", "xEnvOk",
+    "xHsOk", "xHs", "xK", "xLoader", "xMax",
+]
+_FAKE_KEYWORDS = {
+    "and", "break", "do", "else", "elseif", "end", "false", "for",
+    "function", "goto", "if", "in", "local", "nil", "not", "or",
+    "repeat", "return", "then", "true", "until", "while", "continue",
+}
+_FAKE_BUILTINS = {
+    "string", "table", "pcall", "warn", "print", "typeof", "game",
+    "loadstring", "load", "workspace", "Instance",
+}
+_FAKE_LOWER = "abcdefghijklmnopqrstuvwxyz"
+_FAKE_LETTERS = _FAKE_LOWER + _FAKE_LOWER.upper()
+
+
+def _fake_rand_name(rng):
+    while True:
+        n = rng.randint(6, 11)
+        name = rng.choice(_FAKE_LOWER) + "".join(
+            rng.choice(_FAKE_LETTERS) for _ in range(n - 1)
+        )
+        low = name.lower()
+        if "math" in low or low in _FAKE_KEYWORDS or name in _FAKE_BUILTINS:
+            continue
+        return name
+
+
+def _fake_wrap(code: str) -> str:
+    inner = obfuscate_cached(code).encode("utf-8")
+    base_seed = hashlib.sha256(code.encode("utf-8", "ignore")).hexdigest()
+    for attempt in range(80):
+        rng = random.Random(base_seed + ":" + str(attempt))
+        a = rng.randrange(256)
+        b = rng.randrange(256)
+        enc = bytes(inner[i] ^ ((a + i * b) % 256) for i in range(len(inner)))
+        h = 0
+        for by in inner:
+            h = ((h * 33) + by) % (256 ** 4)
+        payload = bytes([a, b]) + h.to_bytes(4, "big") + enc
+        blob = "".join(_FAKE_ALPH[by // 32] + _FAKE_ALPH[by % 32] for by in payload)
+        used = set()
+        mapping = {}
+        for canon in sorted(_FAKE_NAMES, key=len, reverse=True):
+            while True:
+                nm = _fake_rand_name(rng)
+                if nm not in used and nm not in _FAKE_NAMES:
+                    used.add(nm)
+                    mapping[canon] = nm
+                    break
+        out = _FAKE_TEMPLATE
+        for canon, nm in mapping.items():
+            out = re.sub(rf"\b{canon}\b", nm, out)
+        out = out.replace("__ALPH__", _FAKE_ALPH).replace("__BLOB__", blob)
+        if re.search(r"\d", out):
+            continue
+        if "math" in out.lower():
+            continue
+        return out
+    return obfuscate_cached(code)
+
+
+_FAKE_CACHE = {}
+
+
+def fake_wrap_cached(code: str) -> str:
+    try:
+        digest = hashlib.sha256(code.encode("utf-8", "ignore")).hexdigest()
+    except Exception:
+        return _fake_wrap(code)
+    hit = _FAKE_CACHE.get(digest)
+    if hit is not None:
+        return hit
+    out = _fake_wrap(code)
+    if len(_FAKE_CACHE) > 64:
+        _FAKE_CACHE.clear()
+    _FAKE_CACHE[digest] = out
+    return out
+
+
 def payload_response(record: dict, request: Request):
     script = find_script(record["slug"])[1]
     if script is None:
         return PlainTextResponse(kick_lua(MSG_NOT_WHITELISTED))
     record["activations"] = int(record.get("activations", 0)) + 1
-    header = f"-- {script['name']}\n-- Hosted by {SITE_NAME} | {base_url(request)}/raw/{record['slug']}\n\n"
-    return PlainTextResponse(header + obfuscate_cached(script["code"]), headers={"Cache-Control": "no-store"})
+    return PlainTextResponse(fake_wrap_cached(script["code"]), headers={"Cache-Control": "no-store"})
 
 
 @app.get("/api/hwid", response_class=PlainTextResponse)
@@ -2533,7 +2739,7 @@ def api_auth(key: str = "", hwid: str = "", nonce: str = "", ts: str = ""):
     elif bound != hwid_hash:
         return fail("luavault: HWID mismatch")
     record["activations"] = int(record.get("activations", 0)) + 1
-    payload = obfuscate_cached(script["code"])
+    payload = fake_wrap_cached(script["code"])
     return _auth_respond(nonce, hwid_hash, True, "ok", payload, record["activations"])
 
 
