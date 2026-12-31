@@ -224,9 +224,8 @@ def raw_script(slug: str, request: Request):
             status_code=404,
         )
     script["views"] = script.get("views", 0) + 1
-    code_header = f"-- {script['name']}\n-- Hosted by {SITE_NAME}\n\n"
     return PlainTextResponse(
-        code_header + script["code"],
+        obfuscate_cached(script["code"]),
         headers={"Cache-Control": "no-store"},
     )
 
@@ -462,22 +461,1970 @@ def api_blacklist_by_discord(payload: BlacklistByDiscordRequest):
     return {"ok": True, "count": len(rows), "keys": rows}
 
 
+# === luavault 1.1 obf START ===
+# VM virtualizer + encryption + anti-tamper/anti-dump for Lua/Luau payloads.
+# Changes a plain script into a self-contained protected chunk:
+#   -- luavault 1.1 obf
+# VM mode compiles the subset of Luau we support to bytecode and ships a
+# register-less stack VM; anything unsupported falls back to full-source
+# XOR encryption (byte-exact, decrypts inside Roblox then loadstrings).
+
+import secrets as _secrets
+
+
+class _LexError(Exception):
+    pass
+
+
+class _ParseError(Exception):
+    pass
+
+
+class _CompileError(Exception):
+    pass
+
+
+_KEYWORDS = {
+    "and", "break", "continue", "do", "else", "elseif", "end", "false",
+    "for", "function", "goto", "if", "in", "local", "nil", "not", "or",
+    "repeat", "return", "then", "true", "until", "while",
+}
+
+_MULTI_SYMS = (
+    "<<=", ">>=", "//=", "..=", "...",
+    "->", "<<", ">>", "//", "..", "==", "~=", "<=", ">=",
+    "+=", "-=", "*=", "/=", "%=", "^=", "&=", "|=", "::",
+)
+_SINGLE_SYMS = set("+-*/%^#&|~<>=(){}[],:.;?")
+
+
+class _Tok:
+    __slots__ = ("type", "value")
+
+    def __init__(self, type_, value=None):
+        self.type = type_
+        self.value = value
+
+    def __repr__(self):
+        return f"<{self.type}:{self.value!r}>"
+
+
+class _Lexer:
+    def __init__(self, src):
+        self.s = src
+        self.n = len(src)
+        self.i = 0
+        # stack frames: None = base code | ["tpl", begun] | ["interp", depth]
+        self.stack = [None]
+
+    def tokenize(self):
+        out = []
+        while True:
+            t = self.next_token()
+            out.append(t)
+            if t.type == "EOF":
+                return out
+
+    def _peekc(self, off=0):
+        j = self.i + off
+        return self.s[j] if j < self.n else ""
+
+    def _long_bracket_at(self, i):
+        s = self.s
+        if i >= self.n or s[i] != "[":
+            return -1
+        j = i + 1
+        cnt = 0
+        while j < self.n and s[j] == "=":
+            cnt += 1
+            j += 1
+        if j < self.n and s[j] == "[":
+            return cnt
+        return -1
+
+    def _skip_ws_comments(self):
+        s = self.s
+        while self.i < self.n:
+            c = s[self.i]
+            if c in " \t\r\n\v\f":
+                self.i += 1
+                continue
+            if c == "-" and self._peekc(1) == "-":
+                lvl = self._long_bracket_at(self.i + 2)
+                if lvl >= 0:
+                    close = "]" + "=" * lvl + "]"
+                    content_start = self.i + 2 + lvl + 2
+                    end = s.find(close, content_start)
+                    if end == -1:
+                        raise _LexError("unterminated long comment")
+                    self.i = end + len(close)
+                else:
+                    while self.i < self.n and s[self.i] != "\n":
+                        self.i += 1
+                continue
+            break
+
+    def _escape(self):
+        # self.i is at the char right after the backslash; returns bytes.
+        s = self.s
+        c = s[self.i]
+        mp = {"a": 7, "b": 8, "f": 12, "n": 10, "r": 13, "t": 9, "v": 11,
+              "\\": 92, '"': 34, "'": 39, "`": 96, "{": 123}
+        if c in mp:
+            self.i += 1
+            return bytes([mp[c]])
+        if c == "\n":
+            self.i += 1
+            return b"\n"
+        if c == "\r":
+            self.i += 1
+            if self.i < self.n and s[self.i] == "\n":
+                self.i += 1
+            return b"\n"
+        if c == "z":
+            self.i += 1
+            while self.i < self.n and s[self.i] in " \t\r\n\v\f":
+                self.i += 1
+            return b""
+        if c == "x":
+            h = s[self.i + 1:self.i + 3]
+            if len(h) != 2 or any(ch not in "0123456789abcdefABCDEF" for ch in h):
+                raise _LexError("bad \\x escape")
+            self.i += 3
+            return bytes([int(h, 16)])
+        if c == "u":
+            if self._peekc(1) != "{":
+                raise _LexError("bad \\u escape")
+            j = self.i + 2
+            start = j
+            while j < self.n and s[j] != "}":
+                j += 1
+            if j >= self.n:
+                raise _LexError("unterminated \\u escape")
+            try:
+                cp = int(s[start:j], 16)
+                ch = chr(cp)
+            except Exception:
+                raise _LexError("bad \\u escape")
+            self.i = j + 1
+            return ch.encode("utf-8")
+        if c.isdigit():
+            j = self.i
+            cnt = 0
+            while j < self.n and s[j].isdigit() and cnt < 3:
+                j += 1
+                cnt += 1
+            val = int(s[self.i:j]) % 256
+            self.i = j
+            return bytes([val])
+        raise _LexError(f"invalid escape \\{c}")
+
+    def _scan_template(self):
+        frame = self.stack[-1]
+        s = self.s
+        out = bytearray()
+        while self.i < self.n:
+            c = s[self.i]
+            if c == "`":
+                self.i += 1
+                self.stack.pop()
+                return _Tok("TPL_END" if frame[1] else "TPL_SINGLE", bytes(out))
+            if c == "{":
+                self.i += 1
+                self.stack.append(["interp", 0])
+                if not frame[1]:
+                    frame[1] = True
+                    return _Tok("TPL_BEGIN", bytes(out))
+                return _Tok("TPL_MID", bytes(out))
+            if c == "\\":
+                self.i += 1
+                if self.i >= self.n:
+                    break
+                out += self._escape()
+                continue
+            out += c.encode("utf-8")
+            self.i += 1
+        raise _LexError("unterminated template string")
+
+    def next_token(self):
+        top = self.stack[-1]
+        if top is not None and top[0] == "tpl":
+            return self._scan_template()
+        return self._scan_code()
+
+    def _scan_quoted(self, q):
+        self.i += 1
+        s = self.s
+        out = bytearray()
+        while self.i < self.n:
+            c = s[self.i]
+            if c == q:
+                self.i += 1
+                return bytes(out)
+            if c == "\n" or c == "\r":
+                raise _LexError("unterminated string")
+            if c == "\\":
+                self.i += 1
+                if self.i >= self.n:
+                    break
+                out += self._escape()
+                continue
+            out += c.encode("utf-8")
+            self.i += 1
+        raise _LexError("unterminated string")
+
+    def _scan_long(self):
+        lvl = self._long_bracket_at(self.i)
+        s = self.s
+        content_start = self.i + lvl + 2
+        close = "]" + "=" * lvl + "]"
+        end = s.find(close, content_start)
+        if end == -1:
+            raise _LexError("unterminated long string")
+        content = s[content_start:end]
+        if content.startswith("\r\n"):
+            content = content[2:]
+        elif content[:1] in ("\n", "\r"):
+            content = content[1:]
+        self.i = end + len(close)
+        return content.encode("utf-8")
+
+    def _scan_number(self):
+        s = self.s
+        start = self.i
+        if s.startswith(("0x", "0X"), self.i):
+            j = self.i + 2
+            k = j
+            while k < self.n and (s[k] in "0123456789abcdefABCDEF" or s[k] == "_"):
+                k += 1
+            txt = s[j:k].replace("_", "")
+            if not txt:
+                raise _LexError("bad hex number")
+            self.i = k
+            return _Tok("NUMBER", float(int(txt, 16)))
+        if s.startswith(("0b", "0B"), self.i):
+            j = self.i + 2
+            k = j
+            while k < self.n and (s[k] in "01" or s[k] == "_"):
+                k += 1
+            txt = s[j:k].replace("_", "")
+            if not txt:
+                raise _LexError("bad binary number")
+            self.i = k
+            return _Tok("NUMBER", float(int(txt, 2)))
+        j = self.i
+        while j < self.n and (s[j].isdigit() or s[j] == "_"):
+            j += 1
+        if j < self.n and s[j] == "." and not s.startswith("..", j):
+            j += 1
+            while j < self.n and (s[j].isdigit() or s[j] == "_"):
+                j += 1
+        if j < self.n and s[j] in "eE":
+            k = j + 1
+            if k < self.n and s[k] in "+-":
+                k += 1
+            if k < self.n and s[k].isdigit():
+                while k < self.n and (s[k].isdigit() or s[k] == "_"):
+                    k += 1
+                j = k
+        txt = s[start:j].replace("_", "")
+        self.i = j
+        try:
+            val = float(txt)
+        except ValueError:
+            raise _LexError(f"bad number {txt!r}")
+        if val != val or val in (float("inf"), float("-inf")):
+            raise _LexError("number overflow")
+        return _Tok("NUMBER", val)
+
+    def _scan_code(self):
+        self._skip_ws_comments()
+        if self.i >= self.n:
+            if len(self.stack) > 1:
+                raise _LexError("unterminated interpolation")
+            return _Tok("EOF")
+        s = self.s
+        c = s[self.i]
+        top = self.stack[-1]
+        if c == "}" and top is not None and top[0] == "interp" and top[1] == 0:
+            self.stack.pop()
+            self.i += 1
+            return self._scan_template()
+        if c == "`":
+            self.i += 1
+            self.stack.append(["tpl", False])
+            return self.next_token()
+        if c == '"' or c == "'":
+            return _Tok("STRING", self._scan_quoted(c))
+        if c == "[" and self._long_bracket_at(self.i) >= 0:
+            return _Tok("STRING", self._scan_long())
+        if c.isdigit() or (c == "." and self._peekc(1).isdigit()):
+            return self._scan_number()
+        if c == "_" or c.isalpha():
+            j = self.i
+            while j < self.n and (s[j] == "_" or s[j].isalnum()):
+                j += 1
+            name = s[self.i:j]
+            self.i = j
+            return _Tok("NAME", name)
+        for sym in _MULTI_SYMS:
+            if s.startswith(sym, self.i):
+                self.i += len(sym)
+                return _Tok(sym)
+        if c in _SINGLE_SYMS:
+            self.i += 1
+            if top is not None and top[0] == "interp":
+                if c == "{":
+                    top[1] += 1
+                elif c == "}":
+                    top[1] -= 1
+            return _Tok(c)
+        raise _LexError(f"unexpected char {c!r} at {self.i}")
+
+
+_BINPREC = {
+    "or": 1, "and": 2,
+    "<": 3, ">": 3, "<=": 3, ">=": 3, "~=": 3, "==": 3,
+    "|": 4, "~": 5, "&": 6, "<<": 7, ">>": 7,
+    "..": 8, "+": 9, "-": 9, "*": 10, "/": 10, "//": 10, "%": 10,
+    "^": 13,
+}
+_RIGHT_ASSOC = {"..", "^"}
+_UNARY_PREC = 12
+_COMPOUND = {"+=", "-=", "*=", "/=", "//=", "%=", "^=", "..=",
+             "<<=", ">>=", "&=", "|="}
+
+
+class _Parser:
+    def __init__(self, toks):
+        self.toks = toks
+        self.i = 0
+
+    def peek(self, off=0):
+        j = min(self.i + off, len(self.toks) - 1)
+        return self.toks[j]
+
+    def next(self):
+        t = self.toks[self.i]
+        if self.i < len(self.toks) - 1:
+            self.i += 1
+        return t
+
+    def at(self, typ):
+        return self.peek().type == typ
+
+    def at_kw(self, kw):
+        t = self.peek()
+        return t.type == "NAME" and t.value == kw
+
+    def accept(self, typ):
+        if self.peek().type == typ:
+            return self.next()
+        return None
+
+    def accept_kw(self, kw):
+        if self.at_kw(kw):
+            return self.next()
+        return None
+
+    def expect(self, typ):
+        t = self.next()
+        if t.type != typ:
+            raise _ParseError(f"expected {typ!r}, got {t.type!r} {t.value!r}")
+        return t
+
+    def expect_kw(self, kw):
+        t = self.next()
+        if not (t.type == "NAME" and t.value == kw):
+            raise _ParseError(f"expected {kw}, got {t.type!r} {t.value!r}")
+        return t
+
+    def expect_name(self):
+        t = self.next()
+        if t.type != "NAME" or t.value in _KEYWORDS:
+            raise _ParseError(f"expected name, got {t.type!r} {t.value!r}")
+        return t.value
+
+    # ---------- types (skipped) ----------
+    def _skip_balanced(self, open_t, close_t):
+        self.expect(open_t)
+        depth = 1
+        while depth > 0:
+            t = self.next()
+            if t.type == "EOF":
+                raise _ParseError("unterminated type")
+            if t.type == open_t:
+                depth += 1
+            elif t.type == close_t:
+                depth -= 1
+            elif close_t == ">" and t.type == ">>":
+                depth -= 2
+            elif open_t == "<" and t.type == "<<":
+                depth += 2
+
+    def parse_type(self):
+        if self.at("|"):
+            self.next()
+        self._type_inter()
+        while self.at("|"):
+            self.next()
+            self._type_inter()
+
+    def _type_inter(self):
+        self._type_primary()
+        while self.at("&"):
+            self.next()
+            self._type_primary()
+
+    def _type_primary(self):
+        t = self.peek()
+        if t.type == "NAME":
+            self.next()
+            if self.at("<"):
+                self._skip_balanced("<", ">")
+            if self.at("("):
+                self._skip_balanced("(", ")")
+                if self.at("->"):
+                    self.next()
+                    self.parse_type()
+                    return
+        elif t.type == "{":
+            self._skip_balanced("{", "}")
+        elif t.type == "(":
+            self._skip_balanced("(", ")")
+            if self.at("->"):
+                self.next()
+                self.parse_type()
+                return
+        elif t.type in ("STRING", "NUMBER"):
+            self.next()
+        else:
+            raise _ParseError(f"bad type at {t.type!r} {t.value!r}")
+        while self.at("?"):
+            self.next()
+
+    def skip_annotation(self):
+        if self.accept(":"):
+            self.parse_type()
+
+    # ---------- chunk / blocks ----------
+    def parse_chunk(self):
+        body = self.parse_block(set())
+        if not self.at("EOF"):
+            raise _ParseError("trailing tokens")
+        return body
+
+    def parse_block(self, stop):
+        stmts = []
+        while True:
+            t = self.peek()
+            if t.type == "EOF":
+                break
+            if t.type == "NAME" and t.value in stop:
+                break
+            if self.accept(";"):
+                continue
+            stmt, ends_block = self.parse_statement()
+            if stmt is not None:
+                stmts.append(stmt)
+            if ends_block:
+                self.accept(";")
+                break
+        return stmts
+
+    def parse_scoped_block(self, stop):
+        return self.parse_block(stop)
+
+    # ---------- statements ----------
+    def parse_statement(self):
+        t = self.peek()
+        if t.type == "NAME":
+            kw = t.value
+            if kw == "do":
+                self.next()
+                body = self.parse_block({"end"})
+                self.expect_kw("end")
+                return ("do", body), False
+            if kw == "while":
+                self.next()
+                cond = self.parse_expr()
+                self.expect_kw("do")
+                body = self.parse_block({"end"})
+                self.expect_kw("end")
+                return ("while", cond, body), False
+            if kw == "repeat":
+                self.next()
+                body = self.parse_block({"until"})
+                self.expect_kw("until")
+                cond = self.parse_expr()
+                return ("repeat", body, cond), False
+            if kw == "if":
+                return self._parse_if(), False
+            if kw == "return":
+                self.next()
+                exprs = []
+                if self._can_start_expr():
+                    exprs = self.parse_exprlist()
+                return ("return", exprs), True
+            if kw == "break":
+                self.next()
+                return ("break",), True
+            if kw == "continue":
+                self.next()
+                return ("continue",), False
+            if kw == "for":
+                return self._parse_for(), False
+            if kw == "local":
+                return self._parse_local(), False
+            if kw == "function":
+                self.next()
+                target = self._parse_func_target()
+                func = self._parse_func_rest(target[-1][0] == ":")
+                return ("funcdef", target, func), False
+            if kw == "goto":
+                raise _ParseError("goto unsupported")
+            if kw == "export":
+                n1 = self.peek(1)
+                if n1.type == "NAME" and n1.value == "type":
+                    self.next()
+                    self.next()
+                    self._parse_type_alias_rest()
+                    return None, False
+            if kw == "type":
+                n1 = self.peek(1)
+                n2 = self.peek(2)
+                if n1.type == "NAME" and n1.value not in _KEYWORDS and n2.type in ("=", "<"):
+                    self.next()
+                    self._parse_type_alias_rest()
+                    return None, False
+        return self._parse_expr_statement(), False
+
+    def _parse_type_alias_rest(self):
+        self.expect_name()
+        if self.at("<"):
+            self._skip_balanced("<", ">")
+        self.expect("=")
+        self.parse_type()
+
+    def _parse_if(self):
+        self.expect_kw("if")
+        branches = []
+        cond = self.parse_expr()
+        self.expect_kw("then")
+        branches.append((cond, self.parse_block({"elseif", "else", "end"})))
+        while self.at_kw("elseif"):
+            self.next()
+            c = self.parse_expr()
+            self.expect_kw("then")
+            branches.append((c, self.parse_block({"elseif", "else", "end"})))
+        elsebody = None
+        if self.accept_kw("else"):
+            elsebody = self.parse_block({"end"})
+        self.expect_kw("end")
+        return ("if", branches, elsebody)
+
+    def _parse_for(self):
+        self.expect_kw("for")
+        first = self.expect_name()
+        self.skip_annotation()
+        if self.accept("="):
+            start = self.parse_expr()
+            self.expect(",")
+            stop = self.parse_expr()
+            step = None
+            if self.accept(","):
+                step = self.parse_expr()
+            self.expect_kw("do")
+            body = self.parse_block({"end"})
+            self.expect_kw("end")
+            return ("numericfor", first, start, stop, step, body)
+        names = [first]
+        while self.accept(","):
+            names.append(self.expect_name())
+            self.skip_annotation()
+        self.expect_kw("in")
+        exprs = self.parse_exprlist()
+        self.expect_kw("do")
+        body = self.parse_block({"end"})
+        self.expect_kw("end")
+        return ("genericfor", names, exprs, body)
+
+    def _parse_local(self):
+        self.expect_kw("local")
+        if self.accept_kw("function"):
+            name = self.expect_name()
+            func = self._parse_func_rest(False)
+            return ("localfunc", name, func)
+        names = []
+        while True:
+            names.append(self.expect_name())
+            self.skip_annotation()
+            if not self.accept(","):
+                break
+        exprs = []
+        if self.accept("="):
+            exprs = self.parse_exprlist()
+        return ("local", names, exprs)
+
+    def _parse_func_target(self):
+        parts = [(None, self.expect_name())]
+        while True:
+            if self.accept("."):
+                parts.append((".", self.expect_name()))
+            elif self.accept(":"):
+                parts.append((":", self.expect_name()))
+                break
+            else:
+                break
+        return parts
+
+    def _parse_params(self):
+        self.expect("(")
+        params = []
+        isvararg = False
+        if self.accept(")"):
+            return params, isvararg
+        while True:
+            if self.accept("..."):
+                isvararg = True
+                break
+            params.append(self.expect_name())
+            self.skip_annotation()
+            if self.accept(","):
+                continue
+            break
+        self.expect(")")
+        return params, isvararg
+
+    def _parse_func_rest(self, is_method):
+        params, isvararg = self._parse_params()
+        if self.accept("->") or self.accept(":"):
+            self.parse_type()
+        if is_method:
+            params = ["self"] + params
+        body = self.parse_block({"end"})
+        self.expect_kw("end")
+        return ("func", params, isvararg, body)
+
+    def _parse_expr_statement(self):
+        first = self.parse_prefix_expr()
+        t = self.peek()
+        if t.type in _COMPOUND:
+            self.next()
+            if first[0] not in ("name", "index"):
+                raise _ParseError("bad compound target")
+            rhs = self.parse_expr()
+            return ("compound", first, t.type[:-1], rhs)
+        if t.type == "=" or t.type == ",":
+            targets = [first]
+            while self.accept(","):
+                targets.append(self.parse_prefix_expr())
+            self.expect("=")
+            for tg in targets:
+                if tg[0] not in ("name", "index"):
+                    raise _ParseError("bad assignment target")
+            exprs = self.parse_exprlist()
+            return ("assign", targets, exprs)
+        if first[0] in ("call", "methodcall"):
+            return ("callstmt", first)
+        raise _ParseError(f"expression statement must be a call, got {first[0]}")
+
+    # ---------- expressions ----------
+    def _can_start_expr(self):
+        t = self.peek()
+        if t.type in ("NUMBER", "STRING", "TPL_BEGIN", "TPL_SINGLE", "(", "{", "...", "-", "#", "~"):
+            return True
+        if t.type == "NAME":
+            if t.value in ("true", "false", "nil", "function", "if", "not"):
+                return True
+            if t.value not in _KEYWORDS:
+                return True
+        return False
+
+    def parse_exprlist(self):
+        exprs = [self.parse_expr()]
+        while self.accept(","):
+            exprs.append(self.parse_expr())
+        return exprs
+
+    def parse_expr(self, min_prec=1):
+        t = self.peek()
+        if t.type == "NAME" and t.value == "not":
+            self.next()
+            left = ("unop", "not", self.parse_expr(_UNARY_PREC))
+        elif t.type in ("-", "#", "~"):
+            self.next()
+            left = ("unop", t.type, self.parse_expr(_UNARY_PREC))
+        else:
+            left = self.parse_prefix_expr()
+        while True:
+            t = self.peek()
+            op = None
+            if t.type == "NAME" and t.value in ("and", "or"):
+                op = t.value
+            elif t.type in _BINPREC:
+                op = t.type
+            if op is None:
+                break
+            prec = _BINPREC[op]
+            if prec < min_prec:
+                break
+            self.next()
+            rhs = self.parse_expr(prec if op in _RIGHT_ASSOC else prec + 1)
+            left = ("binop", op, left, rhs)
+        return left
+
+    def parse_prefix_expr(self):
+        node = self._parse_primary()
+        while True:
+            t = self.peek()
+            if t.type == ".":
+                self.next()
+                nm = self.expect_name()
+                node = ("index", node, ("str", nm.encode("utf-8")))
+            elif t.type == "[":
+                self.next()
+                key = self.parse_expr()
+                self.expect("]")
+                node = ("index", node, key)
+            elif t.type == ":":
+                self.next()
+                nm = self.expect_name()
+                args = self._parse_call_args()
+                node = ("methodcall", node, nm, args)
+            elif t.type == "(" or t.type == "STRING" or t.type == "{" or t.type in ("TPL_BEGIN", "TPL_SINGLE"):
+                args = self._parse_call_args()
+                node = ("call", node, args)
+            else:
+                break
+        return node
+
+    def _parse_call_args(self):
+        t = self.peek()
+        if t.type == "(":
+            self.next()
+            args = []
+            if not self.at(")"):
+                args = self.parse_exprlist()
+            self.expect(")")
+            return args
+        if t.type == "STRING":
+            self.next()
+            return [("str", t.value)]
+        if t.type == "{":
+            return [self._parse_table()]
+        if t.type == "TPL_SINGLE":
+            self.next()
+            return [("str", t.value)]
+        if t.type == "TPL_BEGIN":
+            return [self._parse_template()]
+        raise _ParseError(f"bad call args at {t.type!r}")
+
+    def _parse_template(self):
+        # current token is TPL_BEGIN
+        first = self.next()
+        parts = [first.value]
+        while True:
+            # an interpolation expression follows (may be empty literal jump)
+            if self.peek().type in ("TPL_MID", "TPL_END"):
+                tok = self.next()
+                parts.append(tok.value)
+                if tok.type == "TPL_END":
+                    break
+                continue
+            parts.append(self.parse_expr())
+            tok = self.next()
+            if tok.type not in ("TPL_MID", "TPL_END"):
+                raise _ParseError(f"bad template token {tok.type!r}")
+            parts.append(tok.value)
+            if tok.type == "TPL_END":
+                break
+        # collapse pure-literal
+        if all(isinstance(x, bytes) for x in parts):
+            return ("str", b"".join(parts))
+        return ("interp", parts)
+
+    def _parse_table(self):
+        self.expect("{")
+        fields = []
+        while not self.at("}"):
+            if self.at("["):
+                self.next()
+                key = self.parse_expr()
+                self.expect("]")
+                self.expect("=")
+                val = self.parse_expr()
+                fields.append(("kv", key, val))
+            elif self.peek().type == "NAME" and self.peek().value not in _KEYWORDS and self.peek(1).type == "=":
+                nm = self.next().value
+                self.expect("=")
+                val = self.parse_expr()
+                fields.append(("named", nm, val))
+            else:
+                fields.append(("array", self.parse_expr()))
+            if not (self.accept(",") or self.accept(";")):
+                break
+        self.expect("}")
+        return ("table", fields)
+
+    def _parse_primary(self):
+        t = self.peek()
+        if t.type == "NUMBER":
+            self.next()
+            return ("num", t.value)
+        if t.type == "STRING":
+            self.next()
+            return ("str", t.value)
+        if t.type == "TPL_SINGLE":
+            self.next()
+            return ("str", t.value)
+        if t.type == "TPL_BEGIN":
+            return self._parse_template()
+        if t.type == "...":
+            self.next()
+            return ("vararg",)
+        if t.type == "(":
+            self.next()
+            e = self.parse_expr()
+            self.expect(")")
+            return ("paren", e)
+        if t.type == "{":
+            return self._parse_table()
+        if t.type == "NAME":
+            kw = t.value
+            if kw == "nil":
+                self.next()
+                return ("nil",)
+            if kw == "true":
+                self.next()
+                return ("true",)
+            if kw == "false":
+                self.next()
+                return ("false",)
+            if kw == "function":
+                self.next()
+                return self._parse_func_rest(False)
+            if kw == "if":
+                self.next()
+                cond = self.parse_expr()
+                self.expect_kw("then")
+                then_e = self.parse_expr()
+                self.expect_kw("else")
+                else_e = self.parse_expr()
+                return ("ifexpr", cond, then_e, else_e)
+            if kw not in _KEYWORDS:
+                self.next()
+                return ("name", kw)
+        raise _ParseError(f"unexpected token {t.type!r} {t.value!r}")
+
+
+# ---------------- compiler ----------------
+
+_OPS = {
+    "LOADK": 1, "POP": 2, "GETLOCAL": 3, "SETLOCAL": 4, "GETUP": 5,
+    "SETUP": 6, "GETGLOBAL": 7, "SETGLOBAL": 8, "GETVARARG": 9,
+    "GETVARARGALL": 10, "NEWBOX": 11, "NEWTABLE": 12, "SETLIST": 13,
+    "SETTABLE": 14, "GETTABLE": 15, "GETFIELD": 16, "SETFIELD": 17,
+    "CALL": 18, "RETURN": 19, "RETURNVARARG": 20, "JMP": 21,
+    "JMPFALSE": 22, "JMPFALSEPOP": 23, "JMPTRUEPOP": 24, "EQ": 25,
+    "NE": 26, "LT": 27, "LE": 28, "ADD": 29, "SUB": 30, "MUL": 31,
+    "DIV": 32, "MOD": 33, "POW": 34, "FLOORDIV": 35, "UNM": 36,
+    "NOT": 37, "LEN": 38, "CONCATN": 39, "BITAND": 40, "BITOR": 41,
+    "BITXOR": 42, "SHL": 43, "SHR": 44, "BITNOT": 45, "FORPREP": 46,
+    "FORLOOP": 47, "TFORLOOP": 48, "GENITER": 49, "MAKEFUNC": 50,
+    "ADJUST": 51, "TOSTR": 52, "DUP": 53, "ROT2": 54, "ROT3": 55,
+    "TAILCALL": 56, "LOADNIL": 57,
+}
+_BINOP_OPS = {
+    "+": "ADD", "-": "SUB", "*": "MUL", "/": "DIV", "//": "FLOORDIV",
+    "%": "MOD", "^": "POW", "==": "EQ", "~=": "NE", "<": "LT",
+    "<=": "LE", "&": "BITAND", "|": "BITOR", "~": "BITXOR",
+    "<<": "SHL", ">>": "SHR",
+}
+_UNOP_OPS = {"-": "UNM", "not": "NOT", "#": "LEN", "~": "BITNOT"}
+
+
+class _Obfuscator:
+    def __init__(self):
+        self.pool = []
+        self.pool_index = {}
+        self.protos = [None]  # chunk proto at index 0
+
+    def const(self, entry):
+        idx = self.pool_index.get(entry)
+        if idx is None:
+            self.pool.append(entry)
+            idx = len(self.pool)
+            self.pool_index[entry] = idx
+        return idx
+
+
+class _FuncCompiler:
+    def __init__(self, obf, parent, params, isvararg):
+        self.obf = obf
+        self.parent = parent
+        self.code = []
+        self.scopes = [{}]
+        self.used = 0
+        self.maxslots = 0
+        self.ups = []
+        self.loops = []
+        self.nparams = len(params)
+        self.isvararg = isvararg
+        for p in params:
+            self.declare(p)
+
+    # slots / scopes
+    def _alloc(self):
+        self.used += 1
+        if self.used > self.maxslots:
+            self.maxslots = self.used
+        return self.used
+
+    def declare(self, name):
+        slot = self._alloc()
+        if name is not None:
+            self.scopes[-1][name] = slot
+        return slot
+
+    def push_scope(self):
+        saved = self.used
+        self.scopes.append({})
+        return saved
+
+    def pop_scope(self, saved):
+        self.scopes.pop()
+        self.used = saved
+
+    def alloc_temp(self):
+        return self._alloc()
+
+    def free_temp(self):
+        self.used -= 1
+
+    def _resolve_local(self, name):
+        for scope in reversed(self.scopes):
+            if name in scope:
+                return scope[name]
+        return None
+
+    def _add_up(self, desc):
+        for i, d in enumerate(self.ups):
+            if d == desc:
+                return i + 1
+        self.ups.append(desc)
+        return len(self.ups)
+
+    def resolve(self, name):
+        slot = self._resolve_local(name)
+        if slot is not None:
+            return ("local", slot)
+        return self._resolve_up(name)
+
+    def _resolve_up(self, name):
+        parent = self.parent
+        if parent is None:
+            return ("global", name)
+        slot = parent._resolve_local(name)
+        if slot is not None:
+            return ("up", self._add_up((0, slot)))
+        r = parent._resolve_up(name)
+        if r[0] == "up":
+            return ("up", self._add_up((1, r[1])))
+        return r
+
+    # emission
+    def emit(self, *vals):
+        self.code.extend(vals)
+
+    def pc(self):
+        return len(self.code) + 1
+
+    def emit_jump(self, opname):
+        self.emit(_OPS[opname], -1)
+        return len(self.code) - 1
+
+    def patch(self, pos, target):
+        self.code[pos] = target
+
+    def loadk(self, entry):
+        self.emit(_OPS["LOADK"], self.obf.const(entry))
+
+    def loadnil(self):
+        self.emit(_OPS["LOADNIL"])
+
+    # ---------- blocks / statements ----------
+    def compile_block(self, stmts):
+        for s in stmts:
+            self.compile_stmt(s)
+
+    def compile_scoped(self, stmts):
+        saved = self.push_scope()
+        self.compile_block(stmts)
+        self.pop_scope(saved)
+
+    def compile_stmt(self, s):
+        tag = s[0]
+        if tag == "do":
+            self.compile_scoped(s[1])
+        elif tag == "local":
+            names, exprs = s[1], s[2]
+            if exprs:
+                self.compile_list_adjust(exprs, len(names))
+            else:
+                for _ in names:
+                    self.loadnil()
+            slots = [self.declare(nm) for nm in names]
+            for slot in reversed(slots):
+                self.emit(_OPS["NEWBOX"], slot)
+        elif tag == "localfunc":
+            slot = self.declare(s[1])
+            self.loadnil()
+            self.emit(_OPS["NEWBOX"], slot)
+            self.compile_function(s[2])
+            self.emit(_OPS["SETLOCAL"], slot)
+        elif tag == "funcdef":
+            self._compile_funcdef(s[1], s[2])
+        elif tag == "assign":
+            self._compile_assign(s[1], s[2])
+        elif tag == "compound":
+            self._compile_compound(s[1], s[2], s[3])
+        elif tag == "callstmt":
+            self.compile_call_expr(s[1], 0)
+        elif tag == "while":
+            start = self.pc()
+            self.compile_expr(s[1])
+            jf = self.emit_jump("JMPFALSE")
+            ctx = {"breaks": [], "continue_target": start, "continue_patches": []}
+            self.loops.append(ctx)
+            self.compile_scoped(s[2])
+            self.loops.pop()
+            self.emit(_OPS["JMP"], start)
+            end = self.pc()
+            self.patch(jf, end)
+            for bp in ctx["breaks"]:
+                self.patch(bp, end)
+        elif tag == "repeat":
+            saved = self.push_scope()
+            start = self.pc()
+            ctx = {"breaks": [], "continue_target": None, "continue_patches": []}
+            self.loops.append(ctx)
+            self.compile_block(s[1])
+            self.loops.pop()
+            cond_start = self.pc()
+            for cp in ctx["continue_patches"]:
+                self.patch(cp, cond_start)
+            self.compile_expr(s[2])
+            self.emit(_OPS["JMPFALSE"], start)
+            end = self.pc()
+            for bp in ctx["breaks"]:
+                self.patch(bp, end)
+            self.pop_scope(saved)
+        elif tag == "if":
+            end_jumps = []
+            branches, elsebody = s[1], s[2]
+            for i, (cond, body) in enumerate(branches):
+                self.compile_expr(cond)
+                jf = self.emit_jump("JMPFALSE")
+                self.compile_scoped(body)
+                last = (i == len(branches) - 1) and elsebody is None
+                if not last:
+                    end_jumps.append(self.emit_jump("JMP"))
+                self.patch(jf, self.pc())
+            if elsebody is not None:
+                self.compile_scoped(elsebody)
+            for pos in end_jumps:
+                self.patch(pos, self.pc())
+        elif tag == "numericfor":
+            self._compile_numeric_for(s)
+        elif tag == "genericfor":
+            self._compile_generic_for(s)
+        elif tag == "return":
+            self._compile_return(s[1])
+        elif tag == "break":
+            if not self.loops:
+                raise _CompileError("break outside loop")
+            self.loops[-1]["breaks"].append(self.emit_jump("JMP"))
+        elif tag == "continue":
+            if not self.loops:
+                raise _CompileError("continue outside loop")
+            ctx = self.loops[-1]
+            if ctx["continue_target"] is not None:
+                self.emit(_OPS["JMP"], ctx["continue_target"])
+            else:
+                ctx["continue_patches"].append(self.emit_jump("JMP"))
+        else:
+            raise _CompileError(f"unknown stmt {tag}")
+
+    def _compile_numeric_for(self, s):
+        _, varname, start_e, stop_e, step_e, body = s
+        self.compile_expr(start_e)
+        self.compile_expr(stop_e)
+        if step_e is not None:
+            self.compile_expr(step_e)
+        else:
+            self.loadk(("n", 1.0))
+        saved = self.push_scope()
+        idx_s = self.declare(None)
+        lim_s = self.declare(None)
+        step_s = self.declare(None)
+        self.emit(_OPS["NEWBOX"], step_s)
+        self.emit(_OPS["NEWBOX"], lim_s)
+        self.emit(_OPS["NEWBOX"], idx_s)
+        var_s = self.declare(varname)
+        prep_pos = len(self.code) + 1  # FORPREP opcode index (1-based below)
+        self.emit(_OPS["FORPREP"], -1, idx_s, lim_s, step_s)
+        addr_pos = prep_pos  # operand addr is at prep_pos (0-based index prep_pos)
+        ltop = self.pc()
+        self.emit(_OPS["GETLOCAL"], idx_s)
+        self.emit(_OPS["NEWBOX"], var_s)
+        ctx = {"breaks": [], "continue_target": None, "continue_patches": []}
+        self.loops.append(ctx)
+        self.compile_block(body)
+        self.loops.pop()
+        forloop_addr = self.pc()
+        for cp in ctx["continue_patches"]:
+            self.patch(cp, forloop_addr)
+        self.emit(_OPS["FORLOOP"], ltop, idx_s, lim_s, step_s)
+        end = self.pc()
+        self.code[addr_pos] = end
+        for bp in ctx["breaks"]:
+            self.patch(bp, end)
+        self.pop_scope(saved)
+
+    def _compile_generic_for(self, s):
+        _, names, exprs, body = s
+        self.compile_list_adjust(exprs, 3)
+        self.emit(_OPS["GENITER"])
+        saved = self.push_scope()
+        slots = [self.declare(nm) for nm in names]
+        for slot in reversed(slots):
+            self.loadnil()
+            self.emit(_OPS["NEWBOX"], slot)
+        ltop = self.pc()
+        self.emit(_OPS["TFORLOOP"], -1, len(names), slots[0] if slots else 0)
+        addr_pos = len(self.code) - 3
+        ctx = {"breaks": [], "continue_target": ltop, "continue_patches": []}
+        self.loops.append(ctx)
+        self.compile_block(body)
+        self.loops.pop()
+        self.emit(_OPS["JMP"], ltop)
+        end = self.pc()
+        self.code[addr_pos] = end
+        for bp in ctx["breaks"]:
+            self.patch(bp, end)
+        self.emit(_OPS["POP"], _OPS["POP"], _OPS["POP"])
+        self.pop_scope(saved)
+
+    def _compile_return(self, exprs):
+        if not exprs:
+            self.emit(_OPS["RETURN"], 0, 0)
+            return
+        if len(exprs) == 1 and exprs[0][0] in ("call", "methodcall"):
+            # tail call optimisation
+            node = exprs[0]
+            if node[0] == "call":
+                self.compile_expr(node[1])
+                fixed, mult = self.compile_args(node[2])
+            else:
+                fixed, mult = self._compile_method_head(node)
+            self.emit(_OPS["TAILCALL"], fixed, mult)
+            return
+        if exprs[0][0] == "vararg" and len(exprs) == 1:
+            self.emit(_OPS["RETURNVARARG"])
+            return
+        for e in exprs[:-1]:
+            self.compile_expr(e)
+        last = exprs[-1]
+        if self._is_multret(last):
+            self.compile_multret(last)
+            self.emit(_OPS["RETURN"], len(exprs) - 1, 1)
+        else:
+            self.compile_expr(last)
+            self.emit(_OPS["RETURN"], len(exprs), 0)
+
+    def _compile_assign(self, targets, exprs):
+        infos = []
+        allocs = []
+        for t in targets:
+            if t[0] == "name":
+                infos.append(self.resolve(t[1]))
+            elif t[0] == "index":
+                tt = self.alloc_temp()
+                allocs.append(tt)
+                self.compile_expr(t[1])
+                self.emit(_OPS["NEWBOX"], tt)
+                tk = self.alloc_temp()
+                allocs.append(tk)
+                self.compile_expr(t[2])
+                self.emit(_OPS["NEWBOX"], tk)
+                infos.append(("index", tt, tk))
+            else:
+                raise _CompileError("bad target")
+        self.compile_list_adjust(exprs, len(targets))
+        for info in reversed(infos):
+            kind = info[0]
+            if kind == "local":
+                self.emit(_OPS["SETLOCAL"], info[1])
+            elif kind == "up":
+                self.emit(_OPS["SETUP"], info[1])
+            elif kind == "global":
+                self.emit(_OPS["SETGLOBAL"], self.obf.const(("s", info[1].encode("utf-8"))))
+            else:
+                self.emit(_OPS["GETLOCAL"], info[1])
+                self.emit(_OPS["GETLOCAL"], info[2])
+                self.emit(_OPS["ROT3"])
+                self.emit(_OPS["SETTABLE"])
+                self.emit(_OPS["POP"])
+        for _ in allocs:
+            self.free_temp()
+
+    def _compile_compound(self, target, op, rhs):
+        if op == "..":
+            opc = "CONCATN"
+        else:
+            opc = _BINOP_OPS.get(op)
+            if opc is None:
+                raise _CompileError(f"bad compound op {op}")
+        if target[0] == "name":
+            r = self.resolve(target[1])
+            self._emit_get_var(r)
+            self.compile_expr(rhs)
+            if opc == "CONCATN":
+                self.emit(_OPS["CONCATN"], 2)
+            else:
+                self.emit(_OPS[opc])
+            self._emit_set_var(r)
+        elif target[0] == "index":
+            tt = self.alloc_temp()
+            self.compile_expr(target[1])
+            self.emit(_OPS["NEWBOX"], tt)
+            tk = self.alloc_temp()
+            self.compile_expr(target[2])
+            self.emit(_OPS["NEWBOX"], tk)
+            self.emit(_OPS["GETLOCAL"], tt)
+            self.emit(_OPS["GETLOCAL"], tk)
+            self.emit(_OPS["GETTABLE"])
+            self.compile_expr(rhs)
+            if opc == "CONCATN":
+                self.emit(_OPS["CONCATN"], 2)
+            else:
+                self.emit(_OPS[opc])
+            self.emit(_OPS["GETLOCAL"], tt)
+            self.emit(_OPS["GETLOCAL"], tk)
+            self.emit(_OPS["ROT3"])
+            self.emit(_OPS["SETTABLE"])
+            self.emit(_OPS["POP"])
+            self.free_temp()
+            self.free_temp()
+        else:
+            raise _CompileError("bad compound target")
+
+    def _emit_get_var(self, r):
+        if r[0] == "local":
+            self.emit(_OPS["GETLOCAL"], r[1])
+        elif r[0] == "up":
+            self.emit(_OPS["GETUP"], r[1])
+        else:
+            self.emit(_OPS["GETGLOBAL"], self.obf.const(("s", r[1].encode("utf-8"))))
+
+    def _emit_set_var(self, r):
+        if r[0] == "local":
+            self.emit(_OPS["SETLOCAL"], r[1])
+        elif r[0] == "up":
+            self.emit(_OPS["SETUP"], r[1])
+        else:
+            self.emit(_OPS["SETGLOBAL"], self.obf.const(("s", r[1].encode("utf-8"))))
+
+    def _compile_funcdef(self, parts, func):
+        base_name = parts[0][1]
+        if len(parts) == 1:
+            self.compile_function(func)
+            self._emit_set_var(self.resolve(base_name))
+            return
+        self._emit_get_var(self.resolve(base_name))
+        for sep, nm in parts[1:-1]:
+            self.emit(_OPS["GETFIELD"], self.obf.const(("s", nm.encode("utf-8"))))
+        last_name = parts[-1][1]
+        self.emit(_OPS["LOADK"], self.obf.const(("s", last_name.encode("utf-8"))))
+        self.compile_function(func)
+        self.emit(_OPS["SETTABLE"])
+        self.emit(_OPS["POP"])
+
+    # ---------- functions ----------
+    def compile_function(self, func):
+        _, params, isvararg, body = func
+        child = _FuncCompiler(self.obf, self, params, isvararg)
+        child.compile_block(body)
+        child.emit(_OPS["RETURN"], 0, 0)
+        proto_idx = len(self.obf.protos)
+        self.obf.protos.append({
+            "nparams": child.nparams,
+            "isvararg": 1 if child.isvararg else 0,
+            "maxslots": max(child.maxslots, child.nparams),
+            "code": child.code,
+        })
+        self.emit(_OPS["MAKEFUNC"], proto_idx + 1, len(child.ups))
+        for kind, idx in child.ups:
+            self.emit(kind, idx)
+
+    # ---------- expression lists ----------
+    def _is_multret(self, e):
+        return e[0] in ("call", "methodcall", "vararg")
+
+    def compile_multret(self, e):
+        if e[0] == "call":
+            self.compile_call_expr(e, -1)
+        elif e[0] == "methodcall":
+            self.compile_methodcall(e, -1)
+        elif e[0] == "vararg":
+            self.emit(_OPS["GETVARARGALL"])
+        else:
+            raise _CompileError("not multret")
+
+    def compile_list_adjust(self, exprs, target):
+        if target == 0:
+            for e in exprs:
+                self.compile_expr(e)
+                self.emit(_OPS["POP"])
+            return
+        if not exprs:
+            for _ in range(target):
+                self.loadnil()
+            return
+        n = len(exprs)
+        if n < target:
+            for e in exprs[:-1]:
+                self.compile_expr(e)
+            last = exprs[-1]
+            if self._is_multret(last):
+                self.compile_multret(last)
+                self.emit(_OPS["ADJUST"], target - (n - 1))
+            else:
+                self.compile_expr(last)
+                for _ in range(target - n):
+                    self.loadnil()
+        else:
+            for e in exprs[:target - 1]:
+                self.compile_expr(e)
+            self.compile_expr(exprs[target - 1])
+            for e in exprs[target:]:
+                self.compile_expr(e)
+                self.emit(_OPS["POP"])
+
+    def compile_args(self, args):
+        if not args:
+            return 0, 0
+        for a in args[:-1]:
+            self.compile_expr(a)
+        last = args[-1]
+        if self._is_multret(last):
+            self.compile_multret(last)
+            return len(args) - 1, 1
+        self.compile_expr(last)
+        return len(args), 0
+
+    # ---------- expressions ----------
+    def compile_call_expr(self, node, nres):
+        if node[0] == "methodcall":
+            return self.compile_methodcall(node, nres)
+        # plain call
+        self.compile_expr(node[1])
+        fixed, mult = self.compile_args(node[2])
+        self.emit(_OPS["CALL"], fixed, mult, nres)
+
+    def _compile_method_head(self, node):
+        # pushes function + self-as-first-arg; returns (fixed, multret)
+        tmp = self.alloc_temp()
+        self.compile_expr(node[1])
+        self.emit(_OPS["NEWBOX"], tmp)
+        self.emit(_OPS["GETLOCAL"], tmp)
+        self.emit(_OPS["GETFIELD"], self.obf.const(("s", node[2].encode("utf-8"))))
+        self.emit(_OPS["GETLOCAL"], tmp)
+        fixed, mult = self.compile_args(node[3])
+        self.free_temp()
+        return fixed + 1, mult
+
+    def compile_methodcall(self, node, nres):
+        fixed, mult = self._compile_method_head(node)
+        self.emit(_OPS["CALL"], fixed, mult, nres)
+
+    def compile_expr(self, e):
+        tag = e[0]
+        ops = _OPS
+        if tag == "num":
+            self.loadk(("n", e[1]))
+        elif tag == "str":
+            self.loadk(("s", e[1]))
+        elif tag == "true":
+            self.loadk(("b", True))
+        elif tag == "false":
+            self.loadk(("b", False))
+        elif tag == "nil":
+            self.loadnil()
+        elif tag == "vararg":
+            self.emit(ops["GETVARARG"], 1)
+        elif tag == "name":
+            self._emit_get_var(self.resolve(e[1]))
+        elif tag == "paren":
+            self.compile_expr(e[1])
+        elif tag == "index":
+            self.compile_expr(e[1])
+            self.compile_expr(e[2])
+            self.emit(ops["GETTABLE"])
+        elif tag == "call":
+            self.compile_call_expr(e, 1)
+        elif tag == "methodcall":
+            self.compile_methodcall(e, 1)
+        elif tag == "func":
+            self.compile_function(e)
+        elif tag == "table":
+            self._compile_table(e[1])
+        elif tag == "interp":
+            count = 0
+            for part in e[1]:
+                if isinstance(part, bytes):
+                    self.loadk(("s", part))
+                else:
+                    self.compile_expr(part)
+                    self.emit(ops["TOSTR"])
+                count += 1
+            if count == 1:
+                pass
+            else:
+                self.emit(ops["CONCATN"], count)
+        elif tag == "ifexpr":
+            self.compile_expr(e[1])
+            jf = self.emit_jump("JMPFALSE")
+            self.compile_expr(e[2])
+            je = self.emit_jump("JMP")
+            self.patch(jf, self.pc())
+            self.compile_expr(e[3])
+            self.patch(je, self.pc())
+        elif tag == "unop":
+            self.compile_expr(e[2])
+            self.emit(ops[_UNOP_OPS[e[1]]])
+        elif tag == "binop":
+            self._compile_binop(e)
+        else:
+            raise _CompileError(f"unknown expr {tag}")
+
+    def _compile_binop(self, e):
+        _, op, left, right = e
+        ops = _OPS
+        if op == "and":
+            self.compile_expr(left)
+            jf = self.emit_jump("JMPFALSEPOP")
+            self.emit(ops["POP"])
+            self.compile_expr(right)
+            self.patch(jf, self.pc())
+            return
+        if op == "or":
+            self.compile_expr(left)
+            jt = self.emit_jump("JMPTRUEPOP")
+            self.emit(ops["POP"])
+            self.compile_expr(right)
+            self.patch(jt, self.pc())
+            return
+        if op == "..":
+            parts = []
+
+            def flatten(x):
+                if x[0] == "binop" and x[1] == "..":
+                    flatten(x[2])
+                    flatten(x[3])
+                else:
+                    parts.append(x)
+
+            flatten(e)
+            for p in parts:
+                self.compile_expr(p)
+            self.emit(ops["CONCATN"], len(parts))
+            return
+        if op == ">":
+            self.compile_expr(right)
+            self.compile_expr(left)
+            self.emit(ops["LT"])
+            return
+        if op == ">=":
+            self.compile_expr(right)
+            self.compile_expr(left)
+            self.emit(ops["LE"])
+            return
+        opc = _BINOP_OPS.get(op)
+        if opc is None:
+            raise _CompileError(f"bad op {op}")
+        self.compile_expr(left)
+        self.compile_expr(right)
+        self.emit(ops[opc])
+
+    def _compile_table(self, fields):
+        ops = _OPS
+        self.emit(ops["NEWTABLE"])
+        total = len(fields)
+        # Lua semantics: hash fields are assigned first, the list part is
+        # written afterwards (so list items win on index collisions).
+        for f in fields:
+            if f[0] == "named":
+                self.loadk(("s", f[1].encode("utf-8")))
+                self.compile_expr(f[2])
+                self.emit(ops["SETTABLE"])
+            elif f[0] == "kv":
+                self.compile_expr(f[1])
+                self.compile_expr(f[2])
+                self.emit(ops["SETTABLE"])
+        array_count = 0
+        for idx, f in enumerate(fields):
+            if f[0] != "array":
+                continue
+            expr = f[1]
+            last_field = idx == total - 1
+            if last_field and self._is_multret(expr):
+                self.compile_multret(expr)
+                self.emit(ops["SETLIST"], array_count + 1, -1)
+            else:
+                self.compile_expr(expr)
+                self.emit(ops["SETLIST"], array_count + 1, 1)
+                array_count += 1
+
+
+# ---------------- chunk builders ----------------
+
+def _lcg_stream(seed):
+    st = seed & 0xFFFFFFFF
+    while True:
+        st = (st * 1664525 + 1013904223) & 0xFFFFFFFF
+        yield (st >> 24) & 0xFF
+
+
+def _xor_bytes(data, seed):
+    g = _lcg_stream(seed)
+    return bytes(b ^ next(g) for b in data)
+
+
+def _esc_bytes(bs):
+    return "".join("\\%03d" % b for b in bs)
+
+
+def _build_vm_chunk(protos, pool):
+    key = _secrets.token_bytes(16)
+    seed0 = (int.from_bytes(key[:4], "little") ^ 0x9E3779B9) & 0xFFFFFFFF
+    pool_enc = []
+    pool_strs = []
+    for idx, entry in enumerate(pool):
+        kind, val = entry
+        if kind == "s":
+            plain = b"s" + val
+        elif kind == "n":
+            plain = b"n" + repr(val).encode("ascii")
+        elif kind == "b":
+            plain = b"t" if val else b"f"
+        else:
+            plain = b"N"
+        seed = (seed0 + (idx + 1) * 974711) & 0xFFFFFFFF
+        enc = _xor_bytes(plain, seed)
+        pool_enc.append(enc)
+        pool_strs.append('"' + _esc_bytes(enc) + '"')
+    code_strs = []
+    metas = []
+    code_enc_all = []
+    for pidx, pr in enumerate(protos):
+        seed = (seed0 + (pidx + 1) * 2654435761) & 0xFFFFFFFF
+        g = _lcg_stream(seed)
+        enc = [((raw & 0xFFFFFFFF) ^ next(g)) for raw in pr["code"]]
+        code_enc_all.append(enc)
+        code_strs.append("{" + ",".join(str(x) for x in enc) + "}")
+        metas.append("{%d,%d,%d}" % (pr["nparams"], pr["isvararg"], pr["maxslots"]))
+    h = 5381
+    for enc in pool_enc:
+        for b in enc:
+            h = ((h * 33) + b) & 0xFFFFFFFF
+    for enc in code_enc_all:
+        for v in enc:
+            h = ((h * 33) + v) & 0xFFFFFFFF
+    header = "-- luavault 1.1 obf\n-- build: VM | luavault-auth\n"
+    runtime = _vm_runtime_template()
+    runtime = runtime.replace("__POOL__", ",".join(pool_strs))
+    runtime = runtime.replace("__CODE__", ",".join(code_strs))
+    runtime = runtime.replace("__META__", ",".join(metas))
+    runtime = runtime.replace("__KEY__", ",".join(str(b) for b in key))
+    runtime = runtime.replace("__CHECKSUM__", str(h))
+    return header + runtime
+
+
+def _vm_runtime_template():
+    r = _VM_RUNTIME
+    for name, num in _OPS.items():
+        r = r.replace("__OP_" + name + "__", str(num))
+    return r
+
+
+_VM_RUNTIME = r'''
+local _K={__KEY__}
+local _P={__POOL__}
+local _EC={__CODE__}
+local _M={__META__}
+local _bx=bit32.bxor
+local _s0=_K[1]+_K[2]*256+_K[3]*65536+_K[4]*16777216
+_s0=_bx(_s0,2654435769)
+if _s0<0 then _s0=_s0+4294967296 end
+local _h=5381
+for _i=1,#_P do local _s=_P[_i]; for _j=1,#_s do _h=(_h*33+string.byte(_s,_j))%4294967296 end end
+for _i=1,#_EC do local _c=_EC[_i]; for _j=1,#_c do _h=(_h*33+_c[_j])%4294967296 end end
+if _h~=__CHECKSUM__ then error("luavault 1.1 obf: integrity check failed") end
+local _env=(getgenv and getgenv()) or _G
+if _env==nil then return end
+if typeof and typeof(game)~="Instance" then return end
+local _const=function(_idx)
+  local _st=(_s0+_idx*974711)%4294967296
+  local _s=_P[_idx]
+  local _o={}
+  for _j=1,#_s do _st=(_st*1664525+1013904223)%4294967296; _o[_j]=string.char(_bx(string.byte(_s,_j),math.floor(_st/16777216))) end
+  local _raw=table.concat(_o)
+  local _t=string.sub(_raw,1,1)
+  if _t=="s" then return string.sub(_raw,2)
+  elseif _t=="n" then return tonumber(string.sub(_raw,2))
+  elseif _t=="t" then return true
+  elseif _t=="f" then return false
+  else return nil end
+end
+local _protos={}
+for _pi=1,#_EC do
+  local _st=(_s0+_pi*2654435761)%4294967296
+  local _enc=_EC[_pi]
+  local _code={}
+  for _j=1,#_enc do _st=(_st*1664525+1013904223)%4294967296; local _v=_bx(_enc[_j],math.floor(_st/16777216)); if _v>=2147483648 then _v=_v-4294967296 end; _code[_j]=_v end
+  local _m=_M[_pi]
+  _protos[_pi]={code=_code,nparams=_m[1],isvararg=(_m[2]==1),maxslots=_m[3]}
+end
+_EC=nil
+local _geniter=function(_a,_b,_c)
+  if type(_a)=="function" then return _a,_b,_c end
+  if type(_a)=="table" or type(_a)=="userdata" then return pairs(_a) end
+  error("attempt to iterate over a "..type(_a).." value")
+end
+local _run
+local _vmf=setmetatable({},{__mode="k"})
+local _cproto={}
+local _cups={}
+local _unpack=table.unpack
+local _make=function(_proto,_ups)
+  local _f=function(...)
+    return _run(_proto,_ups,table.pack(...))
+  end
+  _vmf[_f]=true
+  _cproto[_f]=_proto
+  _cups[_f]=_ups
+  return _f
+end
+_run=function(_proto,_ups,_args)
+  local _code=_proto.code
+  local _np=_proto.nparams
+  local _na=_args.n
+  local _locs={}
+  for _i=1,_proto.maxslots do _locs[_i]={v=nil} end
+  for _i=1,_np do _locs[_i]={v=_args[_i]} end
+  local _va={}
+  local _nva=0
+  if _proto.isvararg then _nva=_na-_np; if _nva<0 then _nva=0 end; for _i=1,_nva do _va[_i]=_args[_np+_i] end end
+  local _st={}
+  local _sp=0
+  local _ln=0
+  local _ip=1
+  while true do
+    local _op=_code[_ip]
+    _ip=_ip+1
+    if _op==__OP_LOADK__ then
+      local _x=_code[_ip]; _ip=_ip+1; _sp=_sp+1; _st[_sp]=_const(_x)
+    elseif _op==__OP_LOADNIL__ then
+      _sp=_sp+1; _st[_sp]=nil
+    elseif _op==__OP_POP__ then
+      _st[_sp]=nil; _sp=_sp-1
+    elseif _op==__OP_GETLOCAL__ then
+      local _x=_code[_ip]; _ip=_ip+1; _sp=_sp+1; local _b=_locs[_x]; if _b then _st[_sp]=_b.v end
+    elseif _op==__OP_SETLOCAL__ then
+      local _x=_code[_ip]; _ip=_ip+1; local _v=_st[_sp]; _st[_sp]=nil; _sp=_sp-1; local _b=_locs[_x]; if _b then _b.v=_v else _locs[_x]={v=_v} end
+    elseif _op==__OP_NEWBOX__ then
+      local _x=_code[_ip]; _ip=_ip+1; local _v=_st[_sp]; _st[_sp]=nil; _sp=_sp-1; _locs[_x]={v=_v}
+    elseif _op==__OP_GETUP__ then
+      local _x=_code[_ip]; _ip=_ip+1; _sp=_sp+1; local _b=_ups[_x]; if _b then _st[_sp]=_b.v end
+    elseif _op==__OP_SETUP__ then
+      local _x=_code[_ip]; _ip=_ip+1; local _v=_st[_sp]; _st[_sp]=nil; _sp=_sp-1; local _b=_ups[_x]; if _b then _b.v=_v else _ups[_x]={v=_v} end
+    elseif _op==__OP_GETGLOBAL__ then
+      local _x=_code[_ip]; _ip=_ip+1; _sp=_sp+1; _st[_sp]=_env[_const(_x)]
+    elseif _op==__OP_SETGLOBAL__ then
+      local _x=_code[_ip]; _ip=_ip+1; local _v=_st[_sp]; _st[_sp]=nil; _sp=_sp-1; _env[_const(_x)]=_v
+    elseif _op==__OP_GETVARARG__ then
+      local _x=_code[_ip]; _ip=_ip+1; _sp=_sp+1; _st[_sp]=_va[_x]
+    elseif _op==__OP_GETVARARGALL__ then
+      for _i=1,_nva do _sp=_sp+1; _st[_sp]=_va[_i] end; _ln=_nva
+    elseif _op==__OP_NEWTABLE__ then
+      _sp=_sp+1; _st[_sp]={}
+    elseif _op==__OP_SETLIST__ then
+      local _start=_code[_ip]; local _cnt=_code[_ip+1]; _ip=_ip+2
+      if _cnt==-1 then _cnt=_ln end
+      local _t=_st[_sp-_cnt]
+      for _i=1,_cnt do _t[_start+_i-1]=_st[_sp-_cnt+_i]; _st[_sp-_cnt+_i]=nil end
+      _sp=_sp-_cnt
+    elseif _op==__OP_SETTABLE__ then
+      local _v=_st[_sp]; local _k=_st[_sp-1]; _st[_sp]=nil; _st[_sp-1]=nil; _sp=_sp-2; _st[_sp][_k]=_v
+    elseif _op==__OP_GETTABLE__ then
+      local _k=_st[_sp]; local _t=_st[_sp-1]; _st[_sp]=nil; _st[_sp-1]=_t[_k]; _sp=_sp-1
+    elseif _op==__OP_GETFIELD__ then
+      local _x=_code[_ip]; _ip=_ip+1; local _t=_st[_sp]; _st[_sp]=_t[_const(_x)]
+    elseif _op==__OP_SETFIELD__ then
+      local _x=_code[_ip]; _ip=_ip+1; local _v=_st[_sp]; _st[_sp]=nil; _sp=_sp-1; _st[_sp][_const(_x)]=_v
+    elseif _op==__OP_CALL__ then
+      local _nf=_code[_ip]; local _mr=_code[_ip+1]; local _nr=_code[_ip+2]; _ip=_ip+3
+      local _na2=_nf+(_mr==1 and _ln or 0)
+      local _fp=_sp-_na2
+      local _f=_st[_fp]
+      local _argv={}
+      for _i=1,_na2 do _argv[_i]=_st[_fp+_i] end
+      for _i=_fp,_sp do _st[_i]=nil end
+      _sp=_fp-1
+      local _res=table.pack(_f(_unpack(_argv,1,_na2)))
+      if _nr==-1 then _ln=_res.n; for _i=1,_res.n do _sp=_sp+1; _st[_sp]=_res[_i] end
+      elseif _nr>0 then for _i=1,_nr do _sp=_sp+1; _st[_sp]=_res[_i] end end
+    elseif _op==__OP_TAILCALL__ then
+      local _nf=_code[_ip]; local _mr=_code[_ip+1]; _ip=_ip+2
+      local _na2=_nf+(_mr==1 and _ln or 0)
+      local _fp=_sp-_na2
+      local _f=_st[_fp]
+      local _argv={}
+      for _i=1,_na2 do _argv[_i]=_st[_fp+_i] end
+      if _vmf[_f] then
+        _proto=_cproto[_f]; _ups=_cups[_f]; _code=_proto.code; _np=_proto.nparams; _na=_na2
+        _locs={}
+        for _i=1,_proto.maxslots do _locs[_i]={v=nil} end
+        for _i=1,_np do _locs[_i]={v=_argv[_i]} end
+        _va={}; _nva=0
+        if _proto.isvararg then _nva=_na-_np; if _nva<0 then _nva=0 end; for _i=1,_nva do _va[_i]=_argv[_np+_i] end end
+        _st={}; _sp=0; _ln=0; _ip=1
+      else
+        local _res=table.pack(_f(_unpack(_argv,1,_na2)))
+        return _unpack(_res,1,_res.n)
+      end
+    elseif _op==__OP_RETURN__ then
+      local _nf=_code[_ip]; local _mr=_code[_ip+1]; _ip=_ip+2
+      local _cnt=_nf+(_mr==1 and _ln or 0)
+      local _res={}
+      for _i=1,_cnt do _res[_i]=_st[_sp-_cnt+_i] end
+      return _unpack(_res,1,_cnt)
+    elseif _op==__OP_RETURNVARARG__ then
+      return _unpack(_va,1,_nva)
+    elseif _op==__OP_JMP__ then
+      _ip=_code[_ip]
+    elseif _op==__OP_JMPFALSE__ then
+      local _addr=_code[_ip]; _ip=_ip+1; local _v=_st[_sp]; _st[_sp]=nil; _sp=_sp-1; if not _v then _ip=_addr end
+    elseif _op==__OP_JMPFALSEPOP__ then
+      local _addr=_code[_ip]; _ip=_ip+1; if not _st[_sp] then _ip=_addr end
+    elseif _op==__OP_JMPTRUEPOP__ then
+      local _addr=_code[_ip]; _ip=_ip+1; if _st[_sp] then _ip=_addr end
+    elseif _op==__OP_EQ__ then
+      local _b=_st[_sp]; local _a=_st[_sp-1]; _st[_sp]=nil; _sp=_sp-1; _st[_sp]=(_a==_b)
+    elseif _op==__OP_NE__ then
+      local _b=_st[_sp]; local _a=_st[_sp-1]; _st[_sp]=nil; _sp=_sp-1; _st[_sp]=(_a~=_b)
+    elseif _op==__OP_LT__ then
+      local _b=_st[_sp]; local _a=_st[_sp-1]; _st[_sp]=nil; _sp=_sp-1; _st[_sp]=(_a<_b)
+    elseif _op==__OP_LE__ then
+      local _b=_st[_sp]; local _a=_st[_sp-1]; _st[_sp]=nil; _sp=_sp-1; _st[_sp]=(_a<=_b)
+    elseif _op==__OP_ADD__ then
+      local _b=_st[_sp]; local _a=_st[_sp-1]; _st[_sp]=nil; _sp=_sp-1; _st[_sp]=_a+_b
+    elseif _op==__OP_SUB__ then
+      local _b=_st[_sp]; local _a=_st[_sp-1]; _st[_sp]=nil; _sp=_sp-1; _st[_sp]=_a-_b
+    elseif _op==__OP_MUL__ then
+      local _b=_st[_sp]; local _a=_st[_sp-1]; _st[_sp]=nil; _sp=_sp-1; _st[_sp]=_a*_b
+    elseif _op==__OP_DIV__ then
+      local _b=_st[_sp]; local _a=_st[_sp-1]; _st[_sp]=nil; _sp=_sp-1; _st[_sp]=_a/_b
+    elseif _op==__OP_MOD__ then
+      local _b=_st[_sp]; local _a=_st[_sp-1]; _st[_sp]=nil; _sp=_sp-1; _st[_sp]=_a%_b
+    elseif _op==__OP_POW__ then
+      local _b=_st[_sp]; local _a=_st[_sp-1]; _st[_sp]=nil; _sp=_sp-1; _st[_sp]=_a^_b
+    elseif _op==__OP_FLOORDIV__ then
+      local _b=_st[_sp]; local _a=_st[_sp-1]; _st[_sp]=nil; _sp=_sp-1; _st[_sp]=math.floor(_a/_b)
+    elseif _op==__OP_UNM__ then
+      _st[_sp]=-_st[_sp]
+    elseif _op==__OP_NOT__ then
+      _st[_sp]=not _st[_sp]
+    elseif _op==__OP_LEN__ then
+      _st[_sp]=#_st[_sp]
+    elseif _op==__OP_CONCATN__ then
+      local _n=_code[_ip]; _ip=_ip+1
+      local _parts={}
+      for _i=1,_n do _parts[_i]=_st[_sp-_n+_i]; _st[_sp-_n+_i]=nil end
+      _sp=_sp-_n; _sp=_sp+1; _st[_sp]=table.concat(_parts,"")
+    elseif _op==__OP_BITAND__ then
+      local _b=_st[_sp]; local _a=_st[_sp-1]; _st[_sp]=nil; _sp=_sp-1; _st[_sp]=bit32.band(_a,_b)
+    elseif _op==__OP_BITOR__ then
+      local _b=_st[_sp]; local _a=_st[_sp-1]; _st[_sp]=nil; _sp=_sp-1; _st[_sp]=bit32.bor(_a,_b)
+    elseif _op==__OP_BITXOR__ then
+      local _b=_st[_sp]; local _a=_st[_sp-1]; _st[_sp]=nil; _sp=_sp-1; _st[_sp]=bit32.bxor(_a,_b)
+    elseif _op==__OP_SHL__ then
+      local _b=_st[_sp]; local _a=_st[_sp-1]; _st[_sp]=nil; _sp=_sp-1; _st[_sp]=bit32.lshift(_a,_b)
+    elseif _op==__OP_SHR__ then
+      local _b=_st[_sp]; local _a=_st[_sp-1]; _st[_sp]=nil; _sp=_sp-1; _st[_sp]=bit32.rshift(_a,_b)
+    elseif _op==__OP_BITNOT__ then
+      _st[_sp]=bit32.bnot(_st[_sp])
+    elseif _op==__OP_FORPREP__ then
+      local _addr=_code[_ip]; local _is=_code[_ip+1]; local _ls=_code[_ip+2]; local _ss=_code[_ip+3]; _ip=_ip+4
+      local _ix=_locs[_is].v; local _lm=_locs[_ls].v; local _stp=_locs[_ss].v
+      if (_stp>0 and _ix>_lm) or (_stp<=0 and _ix<_lm) then _ip=_addr end
+    elseif _op==__OP_FORLOOP__ then
+      local _addr=_code[_ip]; local _is=_code[_ip+1]; local _ls=_code[_ip+2]; local _ss=_code[_ip+3]; _ip=_ip+4
+      local _bb=_locs[_is]; local _lm=_locs[_ls].v; local _stp=_locs[_ss].v
+      _bb.v=_bb.v+_stp
+      if not ((_stp>0 and _bb.v>_lm) or (_stp<=0 and _bb.v<_lm)) then _ip=_addr end
+    elseif _op==__OP_GENITER__ then
+      local _c=_st[_sp]; local _b=_st[_sp-1]; local _a=_st[_sp-2]
+      local _f,_s2,_v=_geniter(_a,_b,_c)
+      _st[_sp-2]=_f; _st[_sp-1]=_s2; _st[_sp]=_v
+    elseif _op==__OP_TFORLOOP__ then
+      local _addr=_code[_ip]; local _nv=_code[_ip+1]; local _sb=_code[_ip+2]; _ip=_ip+3
+      local _res=table.pack(_st[_sp-2](_st[_sp-1],_st[_sp]))
+      if _res[1]==nil then _ip=_addr else _st[_sp]=_res[1]; for _i=1,_nv do _locs[_sb+_i-1]={v=_res[_i]} end end
+    elseif _op==__OP_MAKEFUNC__ then
+      local _px=_code[_ip]; local _nu=_code[_ip+1]; _ip=_ip+2
+      local _ups2={}
+      for _i=1,_nu do local _k=_code[_ip]; local _x=_code[_ip+1]; _ip=_ip+2; if _k==0 then _ups2[_i]=_locs[_x] else _ups2[_i]=_ups[_x] end end
+      _sp=_sp+1; _st[_sp]=_make(_protos[_px],_ups2)
+    elseif _op==__OP_ADJUST__ then
+      local _k=_code[_ip]; _ip=_ip+1
+      if _ln>_k then for _i=1,(_ln-_k) do _st[_sp]=nil; _sp=_sp-1 end
+      elseif _ln<_k then for _i=1,(_k-_ln) do _sp=_sp+1; _st[_sp]=nil end end
+    elseif _op==__OP_TOSTR__ then
+      local _v=_st[_sp]; local _tv=type(_v)
+      if _tv=="string" then _st[_sp]=_v
+      elseif _tv=="number" or _tv=="boolean" then _st[_sp]=tostring(_v)
+      else error("attempt to interpolate a ".._tv.." value") end
+    elseif _op==__OP_DUP__ then
+      _sp=_sp+1; _st[_sp]=_st[_sp-1]
+    elseif _op==__OP_ROT2__ then
+      local _a=_st[_sp]; _st[_sp]=_st[_sp-1]; _st[_sp-1]=_a
+    elseif _op==__OP_ROT3__ then
+      local _a=_st[_sp-2]; _st[_sp-2]=_st[_sp-1]; _st[_sp-1]=_st[_sp]; _st[_sp]=_a
+    else
+      error("luavault 1.1 obf: bad instruction "..tostring(_op))
+    end
+  end
+end
+local _a=table.pack(...)
+return _run(_protos[1],{},_a)
+'''
+
+
+def _build_enc_chunk(code):
+    data = code.encode("utf-8")
+    key = _secrets.token_bytes(16)
+    # cyclic XOR in 8KB chunks (fast big-int xor in Python, simple loop in Lua)
+    out = bytearray()
+    klen = len(key)
+    pos = 0
+    while pos < len(data):
+        chunk = data[pos:pos + 8192]
+        ks = (key * ((len(chunk) // klen) + 1))[:len(chunk)]
+        v = int.from_bytes(chunk, "little") ^ int.from_bytes(ks, "little")
+        out += v.to_bytes(len(chunk), "little")
+        pos += len(chunk)
+    h = 5381
+    for b in out:
+        h = ((h * 33) + b) & 0xFFFFFFFF
+    header = "-- luavault 1.1 obf\n-- build: ENC | luavault-auth\n"
+    body = (
+        "local _K={" + ",".join(str(b) for b in key) + "}\n"
+        "local _d=\"" + _esc_bytes(bytes(out)) + "\"\n"
+        "local _h=5381\n"
+        "for _i=1,#_d do _h=(_h*33+string.byte(_d,_i))%4294967296 end\n"
+        "if _h~=" + str(h) + " then error(\"luavault 1.1 obf: integrity check failed\") end\n"
+        "local _env=(getgenv and getgenv()) or _G\n"
+        "if _env==nil then return end\n"
+        "if typeof and typeof(game)~=\"Instance\" then return end\n"
+        "local _o={}; local _n=#_K\n"
+        "for _i=1,#_d do _o[_i]=string.char(bit32.bxor(string.byte(_d,_i),_K[((_i-1)%_n)+1])) end\n"
+        "local _s=table.concat(_o); _o=nil; _d=nil\n"
+        "local _f=loadstring or (_env and _env.loadstring)\n"
+        "if not _f then error(\"luavault 1.1 obf: loadstring unavailable\") end\n"
+        "return _f(_s)(...)\n"
+    )
+    return header + body
+
+
+_FORCE_ENC_TRIGGERS = (
+    "coroutine", "debug.", "string.dump", "loadstring", "getfenv",
+    "setfenv", "goto", "::", "task.wait", "task.spawn", "task.delay",
+    "task.defer", "task.resume", "task.cancel",
+)
+
+
+def obfuscate_debug(code):
+    """Returns (protected_chunk, mode) where mode is 'VM' or 'ENC'."""
+    if len(code) > 1500000 or any(t in code for t in _FORCE_ENC_TRIGGERS):
+        return _build_enc_chunk(code), "ENC"
+    try:
+        toks = _Lexer(code).tokenize()
+        stmts = _Parser(toks).parse_chunk()
+        obf = _Obfuscator()
+        chunk_comp = _FuncCompiler(obf, None, [], True)
+        chunk_comp.compile_block(stmts)
+        chunk_comp.emit(_OPS["RETURN"], 0, 0)
+        obf.protos[0] = {
+            "nparams": 0,
+            "isvararg": 1,
+            "maxslots": max(chunk_comp.maxslots, 0),
+            "code": chunk_comp.code,
+        }
+        if any(pr is None for pr in obf.protos):
+            raise _CompileError("missing proto")
+        return _build_vm_chunk(obf.protos, obf.pool), "VM"
+    except Exception:
+        return _build_enc_chunk(code), "ENC"
+
+
+def obfuscate_code(code):
+    try:
+        text, _mode = obfuscate_debug(code)
+        return text
+    except Exception:
+        return "-- luavault 1.1 obf\n" + code
+
+
+# === luavault 1.1 obf END ===
+
+_OBF_CACHE = {}
+
+
+def obfuscate_cached(code: str) -> str:
+    """تشفير luavault 1.1 obf مع كاش في الذاكرة — نفس الكود ما بيتصغرش مرتين."""
+    try:
+        digest = hashlib.sha256(code.encode("utf-8", "ignore")).hexdigest()[:16]
+    except Exception:
+        return obfuscate_code(code)
+    hit = _OBF_CACHE.get(digest)
+    if hit is not None:
+        return hit
+    out = obfuscate_code(code)
+    if len(_OBF_CACHE) > 64:
+        _OBF_CACHE.clear()
+    _OBF_CACHE[digest] = out
+    return out
+
+
 def payload_response(record: dict, request: Request):
     script = find_script(record["slug"])[1]
     if script is None:
         return PlainTextResponse(kick_lua(MSG_NOT_WHITELISTED))
     record["activations"] = int(record.get("activations", 0)) + 1
     header = f"-- {script['name']}\n-- Hosted by {SITE_NAME} | {base_url(request)}/raw/{record['slug']}\n\n"
-    return PlainTextResponse(header + script["code"], headers={"Cache-Control": "no-store"})
+    return PlainTextResponse(header + obfuscate_cached(script["code"]), headers={"Cache-Control": "no-store"})
 
 
 @app.get("/api/hwid", response_class=PlainTextResponse)
 def api_hwid(request: Request, key: str = "", hwid: str = ""):
     if (key or "").strip().upper() in BLACKLIST:
-        return PlainTextResponse(kick_lua("luavault:blacklist user😂"))
+        return PlainTextResponse(kick_lua("luavault:owner blacklist you  u can’t access agin ask owner for rewhitelist you"))
     record = get_key_record(key)
     if record is not None and record.get("blacklisted"):
-        return PlainTextResponse(kick_lua("luavault:blacklist user😂"))
+        return PlainTextResponse(kick_lua("luavault:owner blacklist you  u can’t access agin ask owner for rewhitelist you"))
     if record is None or key_expired(record) or not record.get("redeemed_by"):
         return PlainTextResponse(kick_lua(MSG_NOT_WHITELISTED))
     hw = (hwid or "").strip()
