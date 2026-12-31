@@ -15,7 +15,7 @@ import time
 from datetime import datetime, timezone
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
-from fastapi.responses import HTMLResponse, PlainTextResponse
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
 from pydantic import BaseModel, Field
 
 SITE_NAME = os.getenv("SITE_NAME", "MyScripts")
@@ -25,6 +25,10 @@ API_KEY = os.getenv("API_KEY", "change-me-to-a-long-random-secret")
 PUBLIC_BASE_URL = os.getenv(
     "PUBLIC_BASE_URL", "https://luavalut-auth.vercel.app"
 ).rstrip("/")
+
+# سيكريت توقيع ردود /api/auth — لازم يطابق اللي مفكوك من تمويه اللودر الآمن.
+# غيّره في Vercel (Environment Variables) واللودرات الجديدة هتتولد بالجديد تلقائياً من /files/v1/loaders.
+AUTH_HMAC_SECRET = os.getenv("AUTH_HMAC_SECRET", "luavault-demo-hmac-secret-change-me")
 
 # ============================================================
 # حط كود السكربت بتاعك هنا 👇
@@ -2458,6 +2462,81 @@ def build_loader_lua(safe_key: str, base: str) -> str:
     return "\n".join(lines)
 
 
+# ============================================================
+# بروتوكول auth آمن (v2): nonce + timestamp + توقيع HMAC-SHA256 على كل رد.
+# اللودر بيتحقق من التوقيع والـ nonce والوقت قبل أي loadstring.
+# ============================================================
+_NONCES = {}  # nonce -> expiry epoch seconds (anti-replay) — بالذاكرة: بيتصفّر مع الـ cold starts
+
+
+def _auth_sign(nonce, ts, hwid_hash, ok, msg, payload):
+    payload_hash = hashlib.sha256(payload.encode("utf-8")).hexdigest()
+    canonical = f"v1|{nonce}|{ts}|{hwid_hash}|{'1' if ok else '0'}|{msg}|{payload_hash}"
+    return hmac.new(AUTH_HMAC_SECRET.encode("utf-8"), canonical.encode("utf-8"), hashlib.sha256).hexdigest()
+
+
+def _auth_respond(nonce, hwid_hash, ok, msg, payload="", usage=0):
+    ts_now = now_ts()
+    sig = _auth_sign(nonce, ts_now, hwid_hash, ok, msg, payload)
+    # دايماً 200: HttpGet في Roblox بيرمي خطأ على 4xx — النتيجة الحقيقية جوه الـ JSON الموقّع
+    return JSONResponse(
+        {"ok": ok, "msg": msg, "nonce": nonce, "ts": ts_now, "payload": payload, "usage": usage, "sig": sig},
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@app.get("/api/auth")
+def api_auth(key: str = "", hwid: str = "", nonce: str = "", ts: str = ""):
+    now = now_ts()
+    hwid_hash = (hwid or "").strip().lower()
+    key = (key or "").strip().upper()
+    nonce = nonce or ""
+
+    def fail(msg):
+        return _auth_respond(nonce, hwid_hash, False, msg)
+
+    if len(_NONCES) > 5000:
+        for _n, _exp in list(_NONCES.items()):
+            if _exp <= now:
+                del _NONCES[_n]
+    try:
+        ts_int = int(ts)
+    except (TypeError, ValueError):
+        return fail("luavault: invalid request")
+    # الـ hwid لازم يكون هاش SHA-256 hex (64 حرف) — اللودر بيبعت الهاش بس مش القيم الخام
+    if not key or len(hwid_hash) != 64 or any(c not in "0123456789abcdef" for c in hwid_hash) or not nonce or len(nonce) > 128:
+        return fail("luavault: invalid request")
+    # نافذة الوقت: طلب أقدم من دقيقتين (أو من المستقبل البعيد) مرفوض
+    if abs(now - ts_int) > 120:
+        return fail("luavault: stale request")
+    # كل nonce يُستخدم مرة واحدة — وبيتسجل قبل فحص المفتاح عشان الـ replay يترفض دايماً
+    if _NONCES.get(nonce, 0) > now:
+        return fail("luavault: replay detected")
+    _NONCES[nonce] = now + 300
+
+    record = KEYS_DB.get(key)
+    if record is None:
+        return fail("luavault: invalid key")
+    if record.get("blacklisted") or record["key"] in BLACKLIST:
+        return fail("luavault:owner blacklist you  u can’t access agin ask owner for rewhitelist you")
+    if key_expired(record):
+        return fail("luavault: key expired")
+    if not record.get("redeemed_by"):
+        return fail("luavault: key not activated, redeem it first")
+    script = find_script(record["slug"])[1]
+    if script is None:
+        return fail("luavault: invalid key")
+    # ربط الـ HWID بالهاش: أول جهاز بيتسجل، أي جهاز تاني مرفوض
+    bound = record.get("hwid_hash")
+    if not bound:
+        record["hwid_hash"] = hwid_hash
+    elif bound != hwid_hash:
+        return fail("luavault: HWID mismatch")
+    record["activations"] = int(record.get("activations", 0)) + 1
+    payload = obfuscate_cached(script["code"])
+    return _auth_respond(nonce, hwid_hash, True, "ok", payload, record["activations"])
+
+
 @app.get("/loader", response_class=PlainTextResponse)
 def loader_stub(request: Request, key: str = ""):
     denied = deny_browser(request)
@@ -2468,6 +2547,320 @@ def loader_stub(request: Request, key: str = ""):
         build_loader_lua(safe_key, base_url(request)),
         headers={"Cache-Control": "no-store"},
     )
+
+
+# قالب اللودر الآمن (v2) — بيتحقق من توقيع HMAC قبل loadstring، وبيتبني لكل مفتاح من /files/v1/loaders
+_SECURE_LOADER_TEMPLATE = r'''
+-- luavault secure loader (v2)
+-- بروتوكول auth آمن: HWID مجمّع بـ SHA-256 + nonce + timestamp + توقيع HMAC على الرد قبل أي loadstring.
+-- ملحوظة أمنية: التمويه (obfuscation) اللي تحت بيخفي النصوص عن العين بس، مش حماية حقيقية — الحماية الحقيقية في السيرفر.
+
+-- ============================================================
+-- SHA-256 نقي بـ Luau (من غير أي اعتماد على Executor)
+-- ليه نقي؟ لأن executors كتير معندهاش مكتبة crypt، وbit32 موجودة في كل بيئات Roblox.
+-- بنطبّع كل ناتج bitwise بـ % 4294967296 عشان النتائج تفضل unsigned 32-bit
+-- سواء bit32 رجّعت signed أو unsigned حسب البيئة.
+-- ============================================================
+local _SHA_K = {
+	0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+	0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+	0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+	0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+	0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+	0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+	0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+	0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+}
+
+local function _rotr(x, n)
+	return bit32.bor(bit32.rshift(x, n), bit32.lshift(x, 32 - n)) % 4294967296
+end
+
+local function _shr(x, n)
+	return bit32.rshift(x, n) % 4294967296
+end
+
+local function _u32be(v)
+	return string.char(
+		math.floor(v / 16777216) % 256,
+		math.floor(v / 65536) % 256,
+		math.floor(v / 256) % 256,
+		v % 256
+	)
+end
+
+local function _sha256_raw(msg)
+	local h = {0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19}
+	local bitlen = #msg * 8
+	local zeros = (56 - ((#msg + 1) % 64)) % 64
+	local data = msg .. "\128" .. string.rep("\000", zeros)
+		.. _u32be(math.floor(bitlen / 4294967296)) .. _u32be(bitlen % 4294967296)
+	for blockStart = 1, #data, 64 do
+		local w = {}
+		for i = 1, 16 do
+			local b1, b2, b3, b4 = string.byte(data, blockStart + (i - 1) * 4, blockStart + (i - 1) * 4 + 3)
+			w[i] = b1 * 16777216 + b2 * 65536 + b3 * 256 + b4
+		end
+		for i = 17, 64 do
+			local x = w[i - 15]
+			local s0 = bit32.bxor(bit32.bxor(_rotr(x, 7), _rotr(x, 18)), _shr(x, 3)) % 4294967296
+			local y = w[i - 2]
+			local s1 = bit32.bxor(bit32.bxor(_rotr(y, 17), _rotr(y, 19)), _shr(y, 10)) % 4294967296
+			w[i] = (w[i - 16] + s0 + w[i - 7] + s1) % 4294967296
+		end
+		local a, b, c, d, e, f, g, hh = h[1], h[2], h[3], h[4], h[5], h[6], h[7], h[8]
+		for i = 1, 64 do
+			local S1 = bit32.bxor(bit32.bxor(_rotr(e, 6), _rotr(e, 11)), _rotr(e, 25)) % 4294967296
+			local ne = bit32.bnot(e) % 4294967296
+			local ch = bit32.bxor(bit32.band(e, f), bit32.band(ne, g)) % 4294967296
+			local t1 = (hh + S1 + ch + _SHA_K[i] + w[i]) % 4294967296
+			local S0 = bit32.bxor(bit32.bxor(_rotr(a, 2), _rotr(a, 13)), _rotr(a, 22)) % 4294967296
+			local maj = bit32.bxor(bit32.bxor(bit32.band(a, b), bit32.band(a, c)), bit32.band(b, c)) % 4294967296
+			local t2 = (S0 + maj) % 4294967296
+			hh = g
+			g = f
+			f = e
+			e = (d + t1) % 4294967296
+			d = c
+			c = b
+			b = a
+			a = (t1 + t2) % 4294967296
+		end
+		h[1] = (h[1] + a) % 4294967296
+		h[2] = (h[2] + b) % 4294967296
+		h[3] = (h[3] + c) % 4294967296
+		h[4] = (h[4] + d) % 4294967296
+		h[5] = (h[5] + e) % 4294967296
+		h[6] = (h[6] + f) % 4294967296
+		h[7] = (h[7] + g) % 4294967296
+		h[8] = (h[8] + hh) % 4294967296
+	end
+	local out = {}
+	for i = 1, 8 do
+		out[i] = _u32be(h[i])
+	end
+	return table.concat(out)
+end
+
+local _HEX = "0123456789abcdef"
+
+local function _hex(raw)
+	local parts = {}
+	for i = 1, #raw do
+		local b = string.byte(raw, i)
+		local hi = math.floor(b / 16) + 1
+		local lo = (b % 16) + 1
+		parts[#parts + 1] = string.sub(_HEX, hi, hi)
+		parts[#parts + 1] = string.sub(_HEX, lo, lo)
+	end
+	return table.concat(parts)
+end
+
+local function _sha256_hex(msg)
+	return _hex(_sha256_raw(msg))
+end
+
+-- HMAC-SHA256 (RFC 2104) — ده اللي بيوقّع بيه السيرفر الرد، واللودر بيتحقق منه قبل التنفيذ.
+local function _hmac_sha256_hex(key, msg)
+	if #key > 64 then
+		key = _sha256_raw(key)
+	end
+	local ipad = {}
+	local opad = {}
+	for i = 1, 64 do
+		local kb = string.byte(key, i) or 0
+		ipad[i] = string.char(bit32.bxor(kb, 0x36))
+		opad[i] = string.char(bit32.bxor(kb, 0x5c))
+	end
+	return _sha256_hex(table.concat(opad) .. _sha256_raw(table.concat(ipad) .. msg))
+end
+
+-- مقارنة ثابتة الوقت (constant-time) عشان ما تسرّبش معلومات عن التوقيع الصح بتسريب التوقيت.
+local function _eq_const(a, b)
+	if type(a) ~= "string" or type(b) ~= "string" or #a ~= #b then
+		return false
+	end
+	local d = 0
+	for i = 1, #a do
+		d = bit32.bxor(d, bit32.bxor(string.byte(a, i), string.byte(b, i)))
+	end
+	return d == 0
+end
+
+-- ============================================================
+-- فك تمويه المفتاح والسيكريت (Obfuscation فقط — مش تشفير!)
+-- أي حد معاه الملف ده يقدر يفكهم في ثواني. قيمتهم إن النصوص ما تظهرش
+-- لما حد يفتح اللودر بسرعة، لكن الأمان الحقيقي = تحقق السيرفر من المفتاح والـ HWID.
+-- ============================================================
+local _KB = {__KB_BYTES__}
+local _SB = {__SB_BYTES__}
+
+local function _decode_obf(bytes, a, b)
+	local parts = {}
+	for i = 1, #bytes do
+		parts[i] = string.char(bit32.bxor(bytes[i], (i * a + b) % 256))
+	end
+	return table.concat(parts)
+end
+
+local _ACT_KEY = _decode_obf(_KB, 97, 53)   -- مفتاح التفعيل (LV-...)
+local _SECRET = _decode_obf(_SB, 57, 191)   -- سيكريت التحقق من توقيع السيرفر (لازم يطابق AUTH_HMAC_SECRET عند السيرفر)
+_KB = nil
+_SB = nil
+
+-- ============================================================
+-- HWID أقوى: بنجمع مصدرين مستقلين (gethwid من الإكزيكيوتر + ClientId من Roblox)
+-- وبنهشهم SHA-256 ونبعت الهاش بس — السيرفر ما بيشوفش القيم الخام أبداً.
+-- ملحوظة: في الإكزيكيوتر أي قيمة client-side ممكن تتزوّر بالـ hook، فده بيربط المفتاح بالجهاز ضد المشاركة العادية بس.
+-- ============================================================
+local function _raw_hwid_parts()
+	local a = ""
+	local b = ""
+	pcall(function()
+		if gethwid then
+			a = tostring(gethwid())
+		end
+	end)
+	pcall(function()
+		local svc = game:GetService("RbxAnalyticsService")
+		if svc then
+			b = tostring(svc:GetClientId())
+		end
+	end)
+	return a, b
+end
+
+-- ============================================================
+-- سير التدفق الرئيسي — كل خطوة خطر عليها pcall، وأي فشل = كيك برسالة واضحة.
+-- ============================================================
+local _Players = nil
+pcall(function()
+	_Players = game:GetService("Players")
+end)
+
+local function _kick(msg)
+	pcall(function()
+		local plr = _Players and _Players.LocalPlayer
+		if plr then
+			plr:Kick(msg)
+		end
+	end)
+end
+
+local function _main()
+	-- 1) خدمة HttpService لازمة للـ JSON والـ nonce والـ URL encoding.
+	local HttpService = nil
+	pcall(function()
+		HttpService = game:GetService("HttpService")
+	end)
+	if not HttpService then
+		_kick("luavault: http service unavailable")
+		return
+	end
+
+	-- 2) استخراج الـ HWID وتهشيره. من غير أي مصدر HWID بنرفض من الأول.
+	local rawA, rawB = _raw_hwid_parts()
+	if rawA == "" and rawB == "" then
+		_kick("luavault: no hwid available")
+		return
+	end
+	local _hwid = _sha256_hex("lv-hwid-v1|" .. rawA .. "|" .. rawB)
+	rawA = nil
+	rawB = nil
+
+	-- 3) nonce عشوائي + timestamp: السيرفر بيرفض أي طلب قديم أو مكرر (anti-replay).
+	local _nonce = ""
+	pcall(function()
+		_nonce = tostring(HttpService:GenerateGUID(false))
+	end)
+	if _nonce == "" then
+		_nonce = tostring(os.time()) .. "-" .. tostring(math.random(1, 2147483646)) .. "-" .. tostring(math.random(1, 2147483646))
+	end
+	local _ts = os.time()
+
+	-- 4) بناء رابط الطلب. بنبعت الهاش مش الـ HWID الخام، والمفتاح بعد فك تمويهه.
+	local _url = "https://luavalut-auth.vercel.app/api/auth"
+		.. "?key=" .. HttpService:UrlEncode(_ACT_KEY)
+		.. "&hwid=" .. HttpService:UrlEncode(_hwid)
+		.. "&nonce=" .. HttpService:UrlEncode(_nonce)
+		.. "&ts=" .. tostring(_ts)
+
+	-- 5) طلب الشبكة: أي فشل اتصال = كيك، ممنوع نكمل من غير رد سيرفر.
+	local _text = nil
+	local _netOk = pcall(function()
+		_text = game:HttpGet(_url)
+	end)
+	if not _netOk or type(_text) ~= "string" or _text == "" then
+		_kick("luavault: connection error, rejoin")
+		return
+	end
+
+	-- 6) فك JSON: بنتحقق من الأنواع بدقة قبل ما نثق في أي حقل.
+	local _resp = nil
+	local _jsonOk = pcall(function()
+		_resp = HttpService:JSONDecode(_text)
+	end)
+	if not _jsonOk or type(_resp) ~= "table"
+		or type(_resp.ok) ~= "boolean"
+		or type(_resp.msg) ~= "string"
+		or type(_resp.nonce) ~= "string"
+		or type(_resp.ts) ~= "number"
+		or type(_resp.payload) ~= "string"
+		or type(_resp.sig) ~= "string" then
+		_kick("luavault: bad server response")
+		return
+	end
+
+	-- 7) anti-replay من ناحية الرد: الـ nonce لازم يطابق اللي بعناه، والوقت لازم يكون قريب.
+	if _resp.nonce ~= _nonce then
+		_kick("luavault: replay detected")
+		return
+	end
+	if math.abs(os.time() - _resp.ts) > 180 then
+		_kick("luavault: response expired, rejoin")
+		return
+	end
+
+	-- 8) التحقق من توقيع HMAC قبل أي تنفيذ: أي تلاعب في الرد أثناء النقل بيكشفه هنا.
+	-- الصيغة الكنسيّة (canonical) لازم تطابق السيرفر بالحرف:
+	-- v1|nonce|ts|hwid|ok(1/0)|msg|sha256(payload)
+	local _canonical = "v1|" .. _resp.nonce .. "|" .. tostring(_resp.ts) .. "|" .. _hwid
+		.. "|" .. (_resp.ok and "1" or "0") .. "|" .. _resp.msg .. "|" .. _sha256_hex(_resp.payload)
+	local _expected = _hmac_sha256_hex(_SECRET, _canonical)
+	if not _eq_const(_expected, _resp.sig) then
+		_kick("luavault: integrity check failed")
+		return
+	end
+
+	-- 9) الرد موقّع وسليم. لو السيرفر رافض (مفتاح/هوية/انتهاء) بنعرض رسالته زي ما هي.
+	if not _resp.ok then
+		_kick(_resp.msg)
+		return
+	end
+
+	-- 10) التنفيذ: بنحوّل النص لدلّة (chunk) الأول ونتحقق، وبعدين ننفذ.
+	-- ملحوظة: ما حطّيناهوش جوه pcall هنا عشان السكربت يقدر يستخدم yield/task.wait براحته.
+	if type(loadstring) ~= "function" then
+		_kick("luavault: loadstring unavailable")
+		return
+	end
+	local _fn = loadstring(_resp.payload)
+	if not _fn then
+		_kick("luavault: bad payload")
+		return
+	end
+	_fn()
+end
+
+local _mainOk = pcall(_main)
+if not _mainOk then
+	_kick("luavault: auth error")
+end
+'''
+
+
+def _obf_bytes(s, a, b):
+    return ",".join(str(byte ^ (((i + 1) * a + b) % 256)) for i, byte in enumerate(s.encode("utf-8")))
 
 
 @app.get("/files/v1/loaders/{key}", response_class=PlainTextResponse)
@@ -2490,7 +2883,9 @@ def loader_file(request: Request, key: str, t: str = "", e: str = ""):
         if t and exp:
             if not hmac.compare_digest(t.strip().lower(), loader_token(safe_key, exp)):
                 return PlainTextResponse(kick_lua("Invalid token"), headers={"Cache-Control": "no-store"})
-    return PlainTextResponse(
-        build_loader_lua(safe_key, base_url(request)),
-        headers={"Cache-Control": "no-store"},
+    _lua = (
+        _SECURE_LOADER_TEMPLATE
+        .replace("__KB_BYTES__", _obf_bytes(safe_key, 97, 53))
+        .replace("__SB_BYTES__", _obf_bytes(AUTH_HMAC_SECRET, 57, 191))
     )
+    return PlainTextResponse(_lua, headers={"Cache-Control": "no-store"})
