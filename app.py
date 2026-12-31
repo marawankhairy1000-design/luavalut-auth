@@ -9,6 +9,8 @@
 import os
 import secrets
 import string
+import time
+from datetime import datetime, timezone
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.responses import HTMLResponse, PlainTextResponse
@@ -51,6 +53,53 @@ BUILT_IN_SCRIPTS = {
 # عشان كده السكربت الأساسي خليه جوه BUILT_IN_SCRIPTS فوق.
 uploaded_scripts = {}
 
+# ===================== نظام المفاتيح والـ HWID =====================
+# ملحوظة: المفاتيح وربط الأجهزة متخزنة في ذاكرة السيرفر.
+# شغالة على طول طالما السيرفر شغال، وبتتصفر مع redeploy جديد.
+KEYS_DB = {}
+
+MSG_NOT_WHITELISTED = "luavault: u are not whitelist ask owner"
+MSG_HWID_MISMATCH = "luavault: HWID mismatch"
+
+
+def now_ts() -> int:
+    return int(time.time())
+
+
+def make_key() -> str:
+    chars = string.ascii_uppercase + string.digits
+    parts = ["".join(secrets.choice(chars) for _ in range(4)) for _ in range(3)]
+    return "LV-" + "-".join(parts)
+
+
+def key_expired(record: dict) -> bool:
+    return now_ts() >= int(record.get("expires_at", 0))
+
+
+def kick_lua(message: str) -> str:
+    safe = message.replace('"', "").replace("\n", " ")
+    return (
+        f'warn("{safe}")\n'
+        f'if game.Players.LocalPlayer then game.Players.LocalPlayer:Kick("{safe}") end\n'
+    )
+
+
+def public_key_info(record: dict) -> dict:
+    hwid = record.get("hwid") or ""
+    return {
+        "key": record["key"],
+        "slug": record["slug"],
+        "script_name": record.get("script_name", ""),
+        "days": record.get("days"),
+        "created_at": record.get("created_at", ""),
+        "expires_at": record.get("expires_at_iso", ""),
+        "expired": key_expired(record),
+        "redeemed_by": record.get("redeemed_by"),
+        "hwid_bound": bool(hwid),
+        "hwid_masked": (hwid[:8] + "...") if hwid else "",
+        "activations": record.get("activations", 0),
+    }
+
 
 def clean_slug(slug: str) -> str:
     slug = slug.strip()
@@ -85,7 +134,7 @@ app = FastAPI(title=f"{SITE_NAME} Scripts API")
 class UploadRequest(BaseModel):
     name: str = Field(..., min_length=1, max_length=100)
     owner_id: str = Field(..., min_length=1, max_length=32)
-    code: str = Field(..., min_length=1, max_length=2_000_000)
+    code: str = Field(..., min_length=1, max_length=4_000_000)
 
 
 def require_api_key(x_api_key: str = Header(default="")):
@@ -197,3 +246,159 @@ def api_delete(slug: str, owner_id: str):
         raise HTTPException(status_code=404, detail="Script not found for this owner")
     del uploaded_scripts[slug]
     return {"ok": True, "deleted": slug}
+
+
+# ===================== endpoints المفاتيح والـ HWID =====================
+class GenerateKeyRequest(BaseModel):
+    slug: str
+    days: int = Field(..., ge=1, le=36500)
+    count: int = Field(default=1, ge=1, le=10)
+
+
+class RedeemKeyRequest(BaseModel):
+    key: str
+    discord_id: str
+    slug: str | None = None
+
+
+class KeyActionRequest(BaseModel):
+    key: str
+    discord_id: str | None = None
+
+
+class ByDiscordRequest(BaseModel):
+    discord_id: str
+    slug: str
+
+
+def get_key_record(key: str) -> dict | None:
+    return KEYS_DB.get((key or "").strip().upper())
+
+
+@app.post("/api/keys/generate", dependencies=[Depends(require_api_key)])
+def api_generate_key(payload: GenerateKeyRequest, request: Request):
+    slug = clean_slug(payload.slug)
+    script = find_script(slug)[1]
+    if script is None:
+        raise HTTPException(status_code=404, detail="Panel script not found")
+    created = datetime.now(timezone.utc).isoformat()
+    expires_ts = now_ts() + payload.days * 86400
+    expires_iso = datetime.fromtimestamp(expires_ts, tz=timezone.utc).isoformat()
+    made = []
+    for _ in range(payload.count):
+        key = make_key()
+        while key in KEYS_DB:
+            key = make_key()
+        record = {
+            "key": key,
+            "slug": slug,
+            "script_name": script.get("name", ""),
+            "days": payload.days,
+            "created_at": created,
+            "expires_at": expires_ts,
+            "expires_at_iso": expires_iso,
+            "redeemed_by": None,
+            "hwid": None,
+            "activations": 0,
+        }
+        KEYS_DB[key] = record
+        made.append(public_key_info(record))
+    return {"ok": True, "keys": made}
+
+
+@app.post("/api/keys/redeem", dependencies=[Depends(require_api_key)])
+def api_redeem_key(payload: RedeemKeyRequest):
+    record = get_key_record(payload.key)
+    if record is None:
+        raise HTTPException(status_code=404, detail="Invalid key")
+    if key_expired(record):
+        raise HTTPException(status_code=403, detail="Key expired")
+    if payload.slug and clean_slug(payload.slug) != record["slug"]:
+        raise HTTPException(status_code=403, detail="This key is for another panel")
+    owner = record.get("redeemed_by")
+    if owner is not None and str(owner) != str(payload.discord_id):
+        raise HTTPException(status_code=409, detail="Key already redeemed by another user")
+    record["redeemed_by"] = str(payload.discord_id)
+    return {"ok": True, "info": public_key_info(record)}
+
+
+@app.post("/api/keys/by-discord", dependencies=[Depends(require_api_key)])
+def api_key_by_discord(payload: ByDiscordRequest):
+    slug = clean_slug(payload.slug)
+    matches = [
+        r for r in KEYS_DB.values()
+        if str(r.get("redeemed_by")) == str(payload.discord_id)
+        and r["slug"] == slug
+        and not key_expired(r)
+    ]
+    if not matches:
+        raise HTTPException(status_code=404, detail="No key for this user on this panel")
+    matches.sort(key=lambda r: r.get("created_at", ""), reverse=True)
+    return {"ok": True, "info": public_key_info(matches[0])}
+
+
+@app.post("/api/keys/info", dependencies=[Depends(require_api_key)])
+def api_key_info(payload: KeyActionRequest):
+    record = get_key_record(payload.key)
+    if record is None:
+        raise HTTPException(status_code=404, detail="Invalid key")
+    return {"ok": True, "info": public_key_info(record)}
+
+
+@app.post("/api/keys/reset-hwid", dependencies=[Depends(require_api_key)])
+def api_reset_hwid(payload: KeyActionRequest):
+    record = get_key_record(payload.key)
+    if record is None:
+        raise HTTPException(status_code=404, detail="Invalid key")
+    if str(record.get("redeemed_by")) != str(payload.discord_id):
+        raise HTTPException(status_code=403, detail="This key is not yours")
+    record["hwid"] = None
+    return {"ok": True, "info": public_key_info(record)}
+
+
+def payload_response(record: dict, request: Request):
+    script = find_script(record["slug"])[1]
+    if script is None:
+        return PlainTextResponse(kick_lua(MSG_NOT_WHITELISTED))
+    record["activations"] = int(record.get("activations", 0)) + 1
+    header = f"-- {script['name']}\n-- Hosted by {SITE_NAME} | {base_url(request)}/raw/{record['slug']}\n\n"
+    return PlainTextResponse(header + script["code"], headers={"Cache-Control": "no-store"})
+
+
+@app.get("/api/hwid", response_class=PlainTextResponse)
+def api_hwid(request: Request, key: str = "", hwid: str = ""):
+    record = get_key_record(key)
+    if record is None or key_expired(record) or not record.get("redeemed_by"):
+        return PlainTextResponse(kick_lua(MSG_NOT_WHITELISTED))
+    hw = (hwid or "").strip()
+    if not hw or hw == "UNKNOWN":
+        return PlainTextResponse(kick_lua(MSG_NOT_WHITELISTED))
+    bound = record.get("hwid")
+    if bound is None:
+        record["hwid"] = hw
+        return payload_response(record, request)
+    if bound == hw:
+        return payload_response(record, request)
+    return PlainTextResponse(kick_lua(MSG_HWID_MISMATCH))
+
+
+@app.get("/loader", response_class=PlainTextResponse)
+def loader_stub(request: Request, key: str = ""):
+    safe_key = (key or "").strip().upper().replace('"', "").replace("\n", "").replace("\r", "")
+    base = base_url(request)
+    lines = [
+        f'local _key = "{safe_key}"',
+        'local _hwid = "UNKNOWN"',
+        "pcall(function()",
+        "    if gethwid then _hwid = gethwid() end",
+        "end)",
+        'if _hwid == "UNKNOWN" then',
+        '    pcall(function() _hwid = game:GetService("RbxAnalyticsService"):GetClientId() end)',
+        "end",
+        f'local _url = "{base}/api/hwid?key=" .. _key .. "&hwid=" .. game.HttpService:UrlEncode(tostring(_hwid))',
+        "local _res = game:HttpGet(_url)",
+        "local _fn = loadstring(_res)",
+        "if _fn then _fn() end",
+        "",
+    ]
+    return PlainTextResponse("\n".join(lines), headers={"Cache-Control": "no-store"})
