@@ -57,6 +57,7 @@ uploaded_scripts = {}
 # ملحوظة: المفاتيح وربط الأجهزة متخزنة في ذاكرة السيرفر.
 # شغالة على طول طالما السيرفر شغال، وبتتصفر مع redeploy جديد.
 KEYS_DB = {}
+BLACKLIST = set()  # مفاتيح معمولها بلاك ليست — أي محاولة تفعيل ليها كيك Blacklist
 
 MSG_NOT_WHITELISTED = "luavault: u are not whitelist ask owner"
 MSG_HWID_MISMATCH = "luavault: HWID mismatch"
@@ -94,6 +95,8 @@ def public_key_info(record: dict) -> dict:
         "created_at": record.get("created_at", ""),
         "expires_at": record.get("expires_at_iso", ""),
         "expired": key_expired(record),
+        "lifetime": int(record.get("days", 0)) >= 36500,
+        "blacklisted": bool(record.get("blacklisted") or record["key"] in BLACKLIST),
         "redeemed_by": record.get("redeemed_by"),
         "hwid_bound": bool(hwid),
         "hwid_masked": (hwid[:8] + "...") if hwid else "",
@@ -287,7 +290,7 @@ def api_generate_key(payload: GenerateKeyRequest, request: Request):
     made = []
     for _ in range(payload.count):
         key = make_key()
-        while key in KEYS_DB:
+        while key in KEYS_DB or key in BLACKLIST:
             key = make_key()
         record = {
             "key": key,
@@ -308,6 +311,8 @@ def api_generate_key(payload: GenerateKeyRequest, request: Request):
 
 @app.post("/api/keys/redeem", dependencies=[Depends(require_api_key)])
 def api_redeem_key(payload: RedeemKeyRequest):
+    if (payload.key or "").strip().upper() in BLACKLIST:
+        raise HTTPException(status_code=403, detail="Blacklist")
     record = get_key_record(payload.key)
     if record is None:
         raise HTTPException(status_code=404, detail="Invalid key")
@@ -330,6 +335,8 @@ def api_key_by_discord(payload: ByDiscordRequest):
         if str(r.get("redeemed_by")) == str(payload.discord_id)
         and r["slug"] == slug
         and not key_expired(r)
+        and not r.get("blacklisted")
+        and r["key"] not in BLACKLIST
     ]
     if not matches:
         raise HTTPException(status_code=404, detail="No key for this user on this panel")
@@ -347,6 +354,8 @@ def api_key_info(payload: KeyActionRequest):
 
 @app.post("/api/keys/reset-hwid", dependencies=[Depends(require_api_key)])
 def api_reset_hwid(payload: KeyActionRequest):
+    if (payload.key or "").strip().upper() in BLACKLIST:
+        raise HTTPException(status_code=403, detail="Blacklist")
     record = get_key_record(payload.key)
     if record is None:
         raise HTTPException(status_code=404, detail="Invalid key")
@@ -354,6 +363,18 @@ def api_reset_hwid(payload: KeyActionRequest):
         raise HTTPException(status_code=403, detail="This key is not yours")
     record["hwid"] = None
     return {"ok": True, "info": public_key_info(record)}
+
+
+@app.post("/api/keys/blacklist", dependencies=[Depends(require_api_key)])
+def api_blacklist_key(payload: KeyActionRequest):
+    key = (payload.key or "").strip().upper()
+    if not key:
+        raise HTTPException(status_code=400, detail="Key is required")
+    BLACKLIST.add(key)
+    record = KEYS_DB.get(key)
+    if record is not None:
+        record["blacklisted"] = True
+    return {"ok": True, "blacklisted": key}
 
 
 def payload_response(record: dict, request: Request):
@@ -367,7 +388,11 @@ def payload_response(record: dict, request: Request):
 
 @app.get("/api/hwid", response_class=PlainTextResponse)
 def api_hwid(request: Request, key: str = "", hwid: str = ""):
+    if (key or "").strip().upper() in BLACKLIST:
+        return PlainTextResponse(kick_lua("Blacklist"))
     record = get_key_record(key)
+    if record is not None and record.get("blacklisted"):
+        return PlainTextResponse(kick_lua("Blacklist"))
     if record is None or key_expired(record) or not record.get("redeemed_by"):
         return PlainTextResponse(kick_lua(MSG_NOT_WHITELISTED))
     hw = (hwid or "").strip()
