@@ -138,6 +138,7 @@ class UploadRequest(BaseModel):
     name: str = Field(..., min_length=1, max_length=100)
     owner_id: str = Field(..., min_length=1, max_length=32)
     code: str = Field(..., min_length=1, max_length=4_000_000)
+    slug: str | None = Field(default=None, max_length=64)  # اختياري: slug ثابت للبنلات
 
 
 def require_api_key(x_api_key: str = Header(default="")):
@@ -189,7 +190,10 @@ def raw_script(slug: str, request: Request):
 
 @app.post("/api/upload", dependencies=[Depends(require_api_key)])
 def api_upload(payload: UploadRequest, request: Request):
-    slug = "".join(
+    custom = clean_slug(payload.slug) if payload.slug else ""
+    if custom and not all(c.isalnum() or c in "-_" for c in custom):
+        raise HTTPException(status_code=400, detail="Invalid slug")
+    slug = custom or "".join(
         secrets.choice(string.ascii_lowercase + string.digits) for _ in range(8)
     )
     uploaded_scripts[slug] = {
