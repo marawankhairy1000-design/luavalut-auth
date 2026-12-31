@@ -3050,6 +3050,8 @@ def api_hwid(request: Request, key: str = "", hwid: str = ""):
     hw = (hwid or "").strip()
     if not hw or hw == "UNKNOWN":
         return PlainTextResponse(kick_lua(MSG_NOT_WHITELISTED))
+    if record.get("trial"):
+        return payload_response(record, request, seed_extra=hw + "|" + _k)
     if record.get("hwid_hash") and not record.get("hwid"):
         return PlainTextResponse(kick_lua(MSG_HWID_MISMATCH))
     bound = record.get("hwid")
@@ -3646,22 +3648,25 @@ local function _main()
 
 	local _text = nil
 	local _netOk = false
-	pcall(function()
-		local _body = HttpService:JSONEncode({ key = _ACT_KEY, hwid = _hwid, nonce = _nonce, ts = _ts })
-		local _resp2 = HttpService:RequestAsync({ Url = "https://luavalut-auth.vercel.app/api/auth", Method = "POST", Headers = {["Content-Type"] = "application/json"}, Body = _body })
-		if _resp2 and type(_resp2.Body) == "string" and _resp2.Body ~= "" then
-			_text = _resp2.Body
-			_netOk = true
-		end
+	local _url = "https://luavalut-auth.vercel.app/api/auth"
+		.. "?key=" .. HttpService:UrlEncode(_ACT_KEY)
+		.. "&hwid=" .. HttpService:UrlEncode(_hwid)
+		.. "&nonce=" .. HttpService:UrlEncode(_nonce)
+		.. "&ts=" .. tostring(_ts)
+	_netOk = pcall(function()
+		_text = game:HttpGet(_url)
 	end)
-	if not _netOk then
-		local _url = "https://luavalut-auth.vercel.app/api/auth"
-			.. "?key=" .. HttpService:UrlEncode(_ACT_KEY)
-			.. "&hwid=" .. HttpService:UrlEncode(_hwid)
-			.. "&nonce=" .. HttpService:UrlEncode(_nonce)
-			.. "&ts=" .. tostring(_ts)
-		_netOk = pcall(function()
-			_text = game:HttpGet(_url)
+	if not _netOk or type(_text) ~= "string" or _text == "" then
+		_netOk = false
+		pcall(function()
+			local _nn = tostring(HttpService:GenerateGUID(false))
+			if _nn ~= "" then _nonce = _nn end
+			local _body = HttpService:JSONEncode({ key = _ACT_KEY, hwid = _hwid, nonce = _nonce, ts = _ts })
+			local _resp2 = HttpService:RequestAsync({ Url = "https://luavalut-auth.vercel.app/api/auth", Method = "POST", Headers = {["Content-Type"] = "application/json"}, Body = _body })
+			if _resp2 and type(_resp2.Body) == "string" and _resp2.Body ~= "" then
+				_text = _resp2.Body
+				_netOk = true
+			end
 		end)
 	end
 	if not _netOk or type(_text) ~= "string" or _text == "" then
@@ -3704,9 +3709,10 @@ local function _main()
 			_resp.payload = _dec
 		end
 	end
+	local _ph = _sha256_hex(_resp.payload)
 	local _sk = _hmac_sha256_hex(_SECRET, "sess|" .. _nonce .. "|" .. tostring(_resp.ts) .. "|" .. _ACT_KEY .. "|" .. _hwid)
 	local _canonical = "v2|" .. _resp.nonce .. "|" .. tostring(_resp.ts) .. "|" .. _hwid
-		.. "|" .. (_resp.ok and "1" or "0") .. "|" .. _resp.msg .. "|" .. _sha256_hex(_resp.payload) .. "|" .. _sha256_hex(_sk)
+		.. "|" .. (_resp.ok and "1" or "0") .. "|" .. _resp.msg .. "|" .. _ph .. "|" .. _sha256_hex(_sk)
 	local _expected = _hmac_sha256_hex(_SECRET, _canonical)
 	if not _eq_const(_expected, _resp.sig) then
 		local _sigOk = false
@@ -3716,7 +3722,7 @@ local function _main()
 		for _vi = 1, #_tsVars do
 			local _tss = _tsVars[_vi]
 			local _sk2 = _hmac_sha256_hex(_SECRET, "sess|" .. _resp.nonce .. "|" .. _tss .. "|" .. _ACT_KEY .. "|" .. _hwid)
-			local _can2 = "v2|" .. _resp.nonce .. "|" .. _tss .. "|" .. _hwid .. "|" .. (_resp.ok and "1" or "0") .. "|" .. _resp.msg .. "|" .. _sha256_hex(_resp.payload) .. "|" .. _sha256_hex(_sk2)
+			local _can2 = "v2|" .. _resp.nonce .. "|" .. _tss .. "|" .. _hwid .. "|" .. (_resp.ok and "1" or "0") .. "|" .. _resp.msg .. "|" .. _ph .. "|" .. _sha256_hex(_sk2)
 			if _eq_const(_hmac_sha256_hex(_SECRET, _can2), _resp.sig) then
 				_sk = _sk2
 				_sigOk = true
