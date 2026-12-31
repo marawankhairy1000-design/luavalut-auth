@@ -210,9 +210,6 @@ def health():
 @app.get("/loadstring", response_class=PlainTextResponse)
 def loadstring_line(request: Request):
     """luavault."""
-    denied = deny_browser(request)
-    if denied is not None:
-        return denied
     return make_loadstring("main", request)
 
 
@@ -230,9 +227,6 @@ def _raw_bound_hash(slug):
 
 @app.get("/raw/{slug}", response_class=PlainTextResponse)
 def raw_script(slug: str, request: Request):
-    denied = deny_browser(request)
-    if denied is not None:
-        return denied
     slug, script = find_script(slug)
     if script is None:
         return PlainTextResponse(
@@ -3349,9 +3343,6 @@ async def api_beacon_post(request: Request):
 
 @app.get("/loader", response_class=PlainTextResponse)
 def loader_stub(request: Request, key: str = ""):
-    denied = deny_browser(request)
-    if denied is not None:
-        return denied
     if _rate_hit("l:" + _req_ip(request), 60, 60, now_ts()):
         return PlainTextResponse(kick_lua("luavault: too many requests"), headers={"Cache-Control": "no-store"})
     safe_key = (key or "").strip().upper().replace('"', "").replace("\n", "").replace("\r", "")
@@ -3754,9 +3745,6 @@ def _obf_bytes(s, a, b):
 @app.get("/files/v1/loaders/{key}", response_class=PlainTextResponse)
 def loader_file(request: Request, key: str, t: str = "", e: str = ""):
     """luavault."""
-    denied = deny_browser(request)
-    if denied is not None:
-        return denied
     if _rate_hit("f:" + _req_ip(request), 60, 60, now_ts()):
         return PlainTextResponse(kick_lua("luavault: too many requests"), headers={"Cache-Control": "no-store"})
     safe_key = (key or "").strip().upper()
@@ -3791,9 +3779,6 @@ def loader_file(request: Request, key: str, t: str = "", e: str = ""):
 @app.get("/internal/secure/{key}", response_class=PlainTextResponse)
 def secure_loader_file(request: Request, key: str):
     """luavault."""
-    denied = deny_browser(request)
-    if denied is not None:
-        return denied
     if _rate_hit("s:" + _req_ip(request), 30, 60, now_ts()):
         return PlainTextResponse(kick_lua("luavault: too many requests"), headers={"Cache-Control": "no-store"})
     _raw = (key or "").strip()
