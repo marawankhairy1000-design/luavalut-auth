@@ -1,10 +1,4 @@
-"""
-موقع استضافة سكربتات Lua على Vercel — ملف واحد بس.
-
-السكربت الأساسي بتاعك جوه الملف ده في BUILT_IN_SCRIPTS
-وحط كودك مكان الكود التجريبي تحت.
-رابطه الثابت:  https://luavalut-auth.vercel.app/raw/main
-"""
+"""luavault."""
 
 import hashlib
 import hmac
@@ -22,23 +16,24 @@ from pydantic import BaseModel, Field
 
 SITE_NAME = os.getenv("SITE_NAME", "MyScripts")
 API_KEY = os.getenv("API_KEY", "change-me-to-a-long-random-secret")
-# الدومين بتاع موقعك — بيظهر في كل الـ loadstring.
-# لو حطيت PUBLIC_BASE_URL في Vercel (Environment Variables) هيتستخدم هو بدل ده.
+
+
 PUBLIC_BASE_URL = os.getenv(
     "PUBLIC_BASE_URL", "https://luavalut-auth.vercel.app"
 ).rstrip("/")
 
-# سيكريت توقيع ردود /api/auth — لازم يطابق اللي مفكوك من تمويه اللودر الآمن.
-# غيّره في Vercel (Environment Variables) واللودرات الجديدة هتتولد بالجديد تلقائياً من /files/v1/loaders.
-AUTH_HMAC_SECRET = os.getenv("AUTH_HMAC_SECRET", "luavault-demo-hmac-secret-change-me")
+
+
+# Derived from API_KEY when AUTH_HMAC_SECRET is unset; set AUTH_HMAC_SECRET on the server for production.
+AUTH_HMAC_SECRET = os.getenv("AUTH_HMAC_SECRET") or hmac.new(API_KEY.encode("utf-8"), b"luavault-auth-secret-v3", hashlib.sha256).hexdigest()
 
 # ============================================================
-# حط كود السكربت بتاعك هنا 👇
-# ده دائم: كل deploy هتلاقيه شغال على /raw/main من غير 404
+
+
 # ============================================================
 MAIN_SCRIPT_CODE = '''
 print("Hello from my script!")
-warn("حط كود السكربت بتاعك هنا في app.py")
+warn("put your script code here in app.py")
 '''
 
 BUILT_IN_SCRIPTS = {
@@ -56,16 +51,16 @@ BUILT_IN_SCRIPTS = {
     },
 }
 
-# السكربتات اللي بترتفع من البوت:
-# ملحوظة: بتتخزن في ذاكرة Vercel، فممكن تضيع لو السيرفر عمل cold start.
-# عشان كده السكربت الأساسي خليه جوه BUILT_IN_SCRIPTS فوق.
+
+
+
 uploaded_scripts = {}
 
-# ===================== نظام المفاتيح والـ HWID =====================
-# ملحوظة: المفاتيح وربط الأجهزة متخزنة في ذاكرة السيرفر.
-# شغالة على طول طالما السيرفر شغال، وبتتصفر مع redeploy جديد.
+
+
+
 KEYS_DB = {}
-BLACKLIST = set()  # مفاتيح معمولها بلاك ليست — أي محاولة تفعيل ليها كيك Blacklist
+BLACKLIST = set()
 
 MSG_NOT_WHITELISTED = "luavault: u are not whitelist ask owner"
 MSG_HWID_MISMATCH = "luavault: HWID mismatch"
@@ -94,12 +89,12 @@ def kick_lua(message: str) -> str:
 
 
 def loader_token(key: str, expires_unix: int) -> str:
-    return hmac.new(API_KEY.encode(), f"{key}:{expires_unix}".encode(), hashlib.sha256).hexdigest()[:32]
+    return hmac.new(_key_secret(key).encode("utf-8"), f"tok|{key}:{expires_unix}".encode("utf-8"), hashlib.sha256).hexdigest()[:48]
 
 
 def loader_expires_unix(record: dict) -> int:
     if int(record.get("days", 0)) >= 36500:
-        return 4102444800  # 2100-01-01 — مفتاح Lifetime
+        return 4102444800
     return int(record.get("expires_at") or (now_ts() + 86400))
 
 
@@ -112,19 +107,19 @@ def make_loader_url(record: dict) -> str:
 
 
 def is_browser(request: Request) -> bool:
-    """المتصفحات بتبعت Mozilla في الـ User-Agent — Roblox والبوت لأ."""
+    """luavault."""
     return "Mozilla/" in (request.headers.get("user-agent", "") or "")
 
 
 def deny_browser(request: Request):
-    """لو الرابط اتفتح من متصفح نرد u cant access بدل الكود."""
+    """luavault."""
     if is_browser(request):
         return PlainTextResponse("u cant access", status_code=403)
     return None
 
 
 def public_key_info(record: dict) -> dict:
-    hwid = record.get("hwid") or ""
+    hwid = record.get("hwid_hash") or record.get("hwid") or ""
     return {
         "key": record["key"],
         "slug": record["slug"],
@@ -178,11 +173,11 @@ class UploadRequest(BaseModel):
     name: str = Field(..., min_length=1, max_length=100)
     owner_id: str = Field(..., min_length=1, max_length=32)
     code: str = Field(..., min_length=1, max_length=4_000_000)
-    slug: str | None = Field(default=None, max_length=64)  # اختياري: slug ثابت للبنلات
+    slug: str | None = Field(default=None, max_length=64)
 
 
 def require_api_key(x_api_key: str = Header(default="")):
-    if x_api_key != API_KEY:
+    if not hmac.compare_digest((x_api_key or "").encode("utf-8"), API_KEY.encode("utf-8")):
         raise HTTPException(status_code=401, detail="Invalid API key")
 
 
@@ -198,7 +193,7 @@ min-height:100vh;align-items:center;justify-content:center;margin:0}}
 .card{{background:#171b22;padding:30px 36px;border-radius:16px;text-align:center}}
 code{{background:#0b0d10;padding:4px 10px;border-radius:8px;direction:ltr;display:inline-block}}</style>
 </head><body><div class="card"><h1>{SITE_NAME}</h1>
-<p>✅ الموقع شغال — رابط السكربت الأساسي:</p>
+<p>Site is running - main script link:</p>
 <p><code>{make_loadstring("main", request)}</code></p>
 </div></body></html>"""
 
@@ -210,11 +205,23 @@ def health():
 
 @app.get("/loadstring", response_class=PlainTextResponse)
 def loadstring_line(request: Request):
-    """افتح الرابط ده هيظهرلك سطر الـ loadstring جاهز للنسخ."""
+    """luavault."""
     denied = deny_browser(request)
     if denied is not None:
         return denied
     return make_loadstring("main", request)
+
+
+def _raw_bound_hash(slug):
+    best = None
+    best_act = -1
+    for _rec in KEYS_DB.values():
+        if clean_slug(str(_rec.get("slug", ""))) == slug and _rec.get("hwid_hash"):
+            _act = int(_rec.get("activations", 0))
+            if _act > best_act:
+                best_act = _act
+                best = _rec.get("hwid_hash")
+    return best
 
 
 @app.get("/raw/{slug}", response_class=PlainTextResponse)
@@ -230,8 +237,10 @@ def raw_script(slug: str, request: Request):
             status_code=404,
         )
     script["views"] = script.get("views", 0) + 1
+    if _rate_hit("raw:" + slug + "|" + _req_ip(request), 60, 60, now_ts()):
+        return PlainTextResponse(kick_lua("luavault: too many requests"), headers={"Cache-Control": "no-store"})
     return PlainTextResponse(
-        fake_wrap_cached(script["code"]),
+        fake_wrap_cached(script["code"], seed_extra=_raw_bound_hash(slug)),
         headers={"Cache-Control": "no-store"},
     )
 
@@ -278,7 +287,7 @@ def api_my_scripts(owner_id: str, request: Request):
     return {"ok": True, "count": len(scripts), "scripts": scripts}
 
 
-@app.get("/api/stats/{slug}")
+@app.get("/api/stats/{slug}", dependencies=[Depends(require_api_key)])
 def api_stats(slug: str, request: Request):
     slug, script = find_script(slug)
     if script is None:
@@ -303,7 +312,7 @@ def api_delete(slug: str, owner_id: str):
     return {"ok": True, "deleted": slug}
 
 
-# ===================== endpoints المفاتيح والـ HWID =====================
+
 class GenerateKeyRequest(BaseModel):
     slug: str
     days: int = Field(..., ge=1, le=36500)
@@ -398,7 +407,7 @@ def api_key_by_discord(payload: ByDiscordRequest):
 
 @app.post("/api/keys/by-discord-status", dependencies=[Depends(require_api_key)])
 def api_key_by_discord_status(payload: ByDiscordRequest):
-    """أحدث مفتاح للمستخدم على البنل ده — حتى لو منتهي أو Blacklist. 404 لو عمره ما اتفعل له."""
+    """luavault."""
     slug = clean_slug(payload.slug)
     matches = [
         r for r in KEYS_DB.values()
@@ -429,6 +438,10 @@ def api_reset_hwid(payload: KeyActionRequest):
     if str(record.get("redeemed_by")) != str(payload.discord_id):
         raise HTTPException(status_code=403, detail="This key is not yours")
     record["hwid"] = None
+    record["hwid_hash"] = None
+    _rk = (payload.key or "").strip().upper()
+    for _fk in [k for k in _HWID_FAILS if k == _rk or k.startswith(_rk + "|")]:
+        del _HWID_FAILS[_fk]
     return {"ok": True, "info": public_key_info(record)}
 
 
@@ -446,12 +459,12 @@ def api_blacklist_key(payload: KeyActionRequest):
 
 class BlacklistByDiscordRequest(BaseModel):
     discord_id: str = Field(..., min_length=1, max_length=32)
-    slug: str | None = Field(default=None, max_length=64)  # اختياري: بنل معين — من غيره كل مفاتيح المستخدم
+    slug: str | None = Field(default=None, max_length=64)
 
 
 @app.post("/api/keys/blacklist-by-discord", dependencies=[Depends(require_api_key)])
 def api_blacklist_by_discord(payload: BlacklistByDiscordRequest):
-    """بلاك ليست لكل مفاتيح المستخدم (أو مفاتيحه على بنل معين لو slug موجود)."""
+    """luavault."""
     slug_filter = clean_slug(payload.slug) if payload.slug else ""
     rows = []
     for key, rec in KEYS_DB.items():
@@ -467,10 +480,10 @@ def api_blacklist_by_discord(payload: BlacklistByDiscordRequest):
     return {"ok": True, "count": len(rows), "keys": rows}
 
 
-# === luavault 1.1 obf START ===
+# === luavalut-protect v1.1 START ===
 # VM virtualizer + encryption + anti-tamper/anti-dump for Lua/Luau payloads.
 # Changes a plain script into a self-contained protected chunk:
-#   -- luavault 1.1 obf
+#   -- luavalut-protect v1.1
 # VM mode compiles the subset of Luau we support to bytecode and ships a
 # register-less stack VM; anything unsupported falls back to full-source
 # XOR encryption (byte-exact, decrypts inside Roblox then loadstrings).
@@ -1463,6 +1476,19 @@ class _FuncCompiler:
     def compile_block(self, stmts):
         for s in stmts:
             self.compile_stmt(s)
+            if _secrets.randbelow(100) < 50:
+                _pick = _secrets.randbelow(100)
+                if _pick < 45:
+                    self.emit(_OPS["LOADK"], self.obf.const(("s", "")))
+                elif _pick < 70:
+                    self.emit(_OPS["LOADK"], self.obf.const(("s", _junk_word())))
+                elif _pick < 85:
+                    self.emit(_OPS["LOADK"], self.obf.const(("n", _secrets.randbelow(100000) / 7)))
+                elif _pick < 95:
+                    self.emit(_OPS["LOADK"], self.obf.const(("b", bool(_secrets.randbelow(2)))))
+                else:
+                    self.emit(_OPS["LOADNIL"])
+                self.emit(_OPS["POP"])
 
     def compile_scoped(self, stmts):
         saved = self.push_scope()
@@ -1996,11 +2022,53 @@ class _FuncCompiler:
 
 # ---------------- chunk builders ----------------
 
-def _lcg_stream(seed):
-    st = seed & 0xFFFFFFFF
+def _xs32_step(st):
+    # v1.8: splitmix-style nonlinear step (replaces linear xorshift32)
+    st = (st + 2654435769) & 0xFFFFFFFF
+    st ^= st >> 16
+    st = (st * 0x85EBCA6B) & 0xFFFFFFFF
+    st ^= st >> 13
+    st = (st * 0xC2B2AE35) & 0xFFFFFFFF
+    st ^= st >> 16
+    return st & 0xFFFFFFFF
+
+
+def _xs32_stream(seed):
+    st = (seed & 0xFFFFFFFF) or 2654435769
     while True:
-        st = (st * 1664525 + 1013904223) & 0xFFFFFFFF
+        st = _xs32_step(st)
+        yield st
+
+
+def _lcg_stream(seed):
+    # byte stream (top byte of the v1.8 step) — kept name for existing callers
+    st = (seed & 0xFFFFFFFF) or 2654435769
+    while True:
+        st = _xs32_step(st)
         yield (st >> 24) & 0xFF
+
+_JUNK_WORDS = [
+    "alpha", "delta", "cache", "node", "buffer", "token", "stream", "index",
+    "packet", "cipher", "vector", "signal", "orbit", "vertex", "phantom",
+    "hidden", "module", "random", "secret", "velvet", "harbor", "quartz",
+]
+
+
+def _junk_word():
+    if _secrets.randbelow(5) == 0:
+        return "LV-" + "-".join("".join(_secrets.choice(string.ascii_uppercase + string.digits) for _ in range(4)) for _ in range(3))
+    w = _secrets.choice(_JUNK_WORDS)
+    suf = "".join(_secrets.choice(string.ascii_lowercase + string.digits) for _ in range(_secrets.randbelow(4)))
+    return w + suf
+
+
+def _bind_derive(seed0, bs):
+    s = seed0 & 0xFFFFFFFF
+    for b in bs:
+        s = _xs32_step((s ^ b) & 0xFFFFFFFF)
+        s = _xs32_step((s ^ ((b * 31) & 0xFF)) & 0xFFFFFFFF)
+        s = _xs32_step(s)
+    return s
 
 
 def _xor_bytes(data, seed):
@@ -2012,35 +2080,124 @@ def _esc_bytes(bs):
     return "".join("\\%03d" % b for b in bs)
 
 
-def _build_vm_chunk(protos, pool):
+_RENAME_SKIP = {"_G", "_lv_hwid", "_lv_skey", "_lv_report"}
+
+
+def _rename_map(src):
+    toks = set(re.findall(r"\b_[A-Za-z][A-Za-z0-9_]*\b", src)) - _RENAME_SKIP
+    rng = _secrets.SystemRandom()
+    mapping = {}
+    used = set(toks)
+    letters = string.ascii_letters
+    for t in toks:
+        while True:
+            cand = "_" + "".join(rng.choice(letters) for _ in range(rng.randint(5, 9)))
+            if cand not in used:
+                used.add(cand)
+                mapping[t] = cand
+                break
+    return mapping
+
+
+def _apply_rename(src, mapping):
+    if not mapping:
+        return src
+    pat = re.compile(r"\b(?:" + "|".join(re.escape(k) for k in sorted(mapping, key=len, reverse=True)) + r")\b")
+    return pat.sub(lambda mm: mapping[mm.group(0)], src)
+
+
+def _rename_runtime(src):
+    return _apply_rename(src, _rename_map(src))
+
+
+def _rename_parts(parts):
+    joined = "".join(t for c, t in parts if c)
+    mapping = _rename_map(joined)
+    return "".join(_apply_rename(t, mapping) if c else t for c, t in parts)
+
+
+def _build_vm_chunk(protos, pool, seed_extra=None):
     key = _secrets.token_bytes(16)
     seed0 = (int.from_bytes(key[:4], "little") ^ 0x9E3779B9) & 0xFFFFFFFF
+    if seed_extra:
+        seed0 = _bind_derive(seed0, seed_extra.encode("utf-8", "ignore"))
     pool_enc = []
     pool_strs = []
-    for idx, entry in enumerate(pool):
+    _order = list(range(len(pool)))
+    _secrets.SystemRandom().shuffle(_order)
+    _pmap = [0] * len(pool)
+    for _phys, _log in enumerate(_order):
+        _pmap[_log] = _phys + 1
+    for _phys, _log in enumerate(_order):
+        entry = pool[_log]
         kind, val = entry
         if kind == "s":
-            plain = b"s" + val
+            _rawb = val.encode("utf-8") if isinstance(val, str) else val
+            _frags = []
+            _pos = 0
+            _rngf = _secrets.SystemRandom()
+            while _pos < len(_rawb):
+                _ln = min(_rngf.randint(1, 7), len(_rawb) - _pos)
+                _frags.append(bytes([_ln]) + _rawb[_pos:_pos + _ln])
+                _pos += _ln
+            plain = b"s" + b"".join(_frags) + b"\x00"
         elif kind == "n":
             plain = b"n" + repr(val).encode("ascii")
         elif kind == "b":
             plain = b"t" if val else b"f"
         else:
             plain = b"N"
-        seed = (seed0 + (idx + 1) * 974711) & 0xFFFFFFFF
-        enc = _xor_bytes(plain, seed)
+        seed = (seed0 + (_phys + 1) * 974711) & 0xFFFFFFFF
+        _g1 = _xs32_stream(seed)
+        _g2 = _xs32_stream((seed ^ 2246822519) & 0xFFFFFFFF)
+        _g3 = _xs32_stream((seed ^ 3266489917) & 0xFFFFFFFF)
+        for _ in range(3):
+            next(_g2)
+        for _ in range(5):
+            next(_g3)
+        _encb = bytearray()
+        for _b in plain:
+            _s1 = next(_g1)
+            _s2 = next(_g2)
+            _s3 = next(_g3)
+            _xb = _b ^ ((_s1 >> 24) & 0xFF) ^ ((_s2 >> 8) & 0xFF) ^ ((_s3 >> 16) & 0xFF)
+            _rr = ((_s2 >> 16) % 7) + 1
+            _encb.append(((_xb << _rr) | (_xb >> (8 - _rr))) & 0xFF)
+        enc = bytes(_encb)
         pool_enc.append(enc)
         pool_strs.append('"' + _esc_bytes(enc) + '"')
     code_strs = []
     metas = []
     code_enc_all = []
+    _ph = 5381
+    for _encb in pool_enc:
+        for _bb in _encb:
+            _ph = ((_ph * 33) + _bb) & 0xFFFFFFFF
+    _chain = seed0
     for pidx, pr in enumerate(protos):
-        seed = (seed0 + (pidx + 1) * 2654435761) & 0xFFFFFFFF
-        g = _lcg_stream(seed)
-        enc = [((raw & 0xFFFFFFFF) ^ next(g)) for raw in pr["code"]]
+        seed = (((_chain + (pidx + 1) * 2654435761) & 0xFFFFFFFF) ^ _ph) & 0xFFFFFFFF
+        g = _xs32_stream(seed)
+        g2 = _xs32_stream((seed ^ 2246822519) & 0xFFFFFFFF)
+        g3 = _xs32_stream((seed ^ 3266489917) & 0xFFFFFFFF)
+        for _ in range(11):
+            next(g3)
+        enc = []
+        _prevw = 0
+        for _pos, raw in enumerate(pr["code"], start=1):
+            _rv = raw & 0xFFFFFFFF
+            _s2v = next(g2)
+            _s3v = next(g3)
+            _x = (_rv ^ next(g) ^ _s2v ^ _s3v ^ _prevw) & 0xFFFFFFFF
+            _rr = ((_s3v >> 16) % 31) + 1
+            enc.append(((_x << _rr) | (_x >> (32 - _rr))) & 0xFFFFFFFF)
+            _prevw = _rv
+        _chain = _xs32_step((seed ^ _prevw) & 0xFFFFFFFF)
         code_enc_all.append(enc)
         code_strs.append("{" + ",".join(str(x) for x in enc) + "}")
-        metas.append("{%d,%d,%d}" % (pr["nparams"], pr["isvararg"], pr["maxslots"]))
+        _hh = 5381
+        for _v in pr["code"]:
+            _hh = ((_hh * 33) + (_v & 0xFFFFFFFF)) & 0xFFFFFFFF
+        metas.append("{%d,%d,%d,%d}" % (pr["nparams"], pr["isvararg"], pr["maxslots"], _hh))
     h = 5381
     for enc in pool_enc:
         for b in enc:
@@ -2048,21 +2205,70 @@ def _build_vm_chunk(protos, pool):
     for enc in code_enc_all:
         for v in enc:
             h = ((h * 33) + v) & 0xFFFFFFFF
-    header = "-- luavault 1.1 obf\n-- build: VM | luavault-auth\n"
-    runtime = _vm_runtime_template()
+    header = "-- luavalut-protect v1.1\n"
+    _vals = list(_OPS.values())
+    _secrets.SystemRandom().shuffle(_vals)
+    _ops2 = dict(zip(_OPS.keys(), _vals))
+    _perm = [0] * (max(_OPS.values()) + 1)
+    for _nm, _canon in _OPS.items():
+        _perm[_canon] = _ops2[_nm]
+    runtime = _vm_runtime_template(_ops2)
+    runtime = runtime.replace("__CHECKSUM__", str(h))
+    runtime = runtime.replace("__LVSHA__", _LV_SHA_LUA)
+    runtime = runtime.replace("__BINDHASH__", ("2" if "|" in seed_extra else "1") if seed_extra else "0")
+    runtime = _rename_runtime(runtime)
+    runtime = runtime.replace("__OPREM__", ",".join(str(x) for x in _perm[1:]))
     runtime = runtime.replace("__POOL__", ",".join(pool_strs))
+    runtime = runtime.replace("__POOLPERM__", ",".join(str(x) for x in _pmap))
     runtime = runtime.replace("__CODE__", ",".join(code_strs))
     runtime = runtime.replace("__META__", ",".join(metas))
     runtime = runtime.replace("__KEY__", ",".join(str(b) for b in key))
-    runtime = runtime.replace("__CHECKSUM__", str(h))
     return header + runtime
 
 
-def _vm_runtime_template():
+def _vm_runtime_template(ops=None):
     r = _VM_RUNTIME
-    for name, num in _OPS.items():
+    for name, num in (ops or _OPS).items():
         r = r.replace("__OP_" + name + "__", str(num))
     return r
+
+
+_LV_SHA_LUA = r'''local _lv_rotr=function(x,n) return bit32.bor(bit32.rshift(x,n),bit32.lshift(x,32-n))%4294967296 end
+local _lv_shr=function(x,n) return bit32.rshift(x,n)%4294967296 end
+local _lv_u32be=function(v) return string.char(math.floor(v/16777216)%256,math.floor(v/65536)%256,math.floor(v/256)%256,v%256) end
+local _lv_sha256_raw=function(msg)
+local _lk={0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2}
+local h={0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19}
+local bitlen=#msg*8
+local zeros=(56-((#msg+1)%64))%64
+local data=msg.."\128"..string.rep("\000",zeros).._lv_u32be(math.floor(bitlen/4294967296)).._lv_u32be(bitlen%4294967296)
+for bs=1,#data,64 do
+local w={}
+for i=1,16 do local b1,b2,b3,b4=string.byte(data,bs+(i-1)*4,bs+(i-1)*4+3); w[i]=b1*16777216+b2*65536+b3*256+b4 end
+for i=17,64 do local x=w[i-15]; local s0=bit32.bxor(bit32.bxor(_lv_rotr(x,7),_lv_rotr(x,18)),_lv_shr(x,3))%4294967296; local y=w[i-2]; local s1=bit32.bxor(bit32.bxor(_lv_rotr(y,17),_lv_rotr(y,19)),_lv_shr(y,10))%4294967296; w[i]=(w[i-16]+s0+w[i-7]+s1)%4294967296 end
+local a,b,c,d,e,f,g,hh=h[1],h[2],h[3],h[4],h[5],h[6],h[7],h[8]
+for i=1,64 do local S1=bit32.bxor(bit32.bxor(_lv_rotr(e,6),_lv_rotr(e,11)),_lv_rotr(e,25))%4294967296; local ne=bit32.bnot(e)%4294967296; local ch=bit32.bxor(bit32.band(e,f),bit32.band(ne,g))%4294967296; local t1=(hh+S1+ch+_lk[i]+w[i])%4294967296; local S0=bit32.bxor(bit32.bxor(_lv_rotr(a,2),_lv_rotr(a,13)),_lv_rotr(a,22))%4294967296; local maj=bit32.bxor(bit32.bxor(bit32.band(a,b),bit32.band(a,c)),bit32.band(b,c))%4294967296; local t2=(S0+maj)%4294967296; hh=g; g=f; f=e; e=(d+t1)%4294967296; d=c; c=b; b=a; a=(t1+t2)%4294967296 end
+h[1]=(h[1]+a)%4294967296; h[2]=(h[2]+b)%4294967296; h[3]=(h[3]+c)%4294967296; h[4]=(h[4]+d)%4294967296; h[5]=(h[5]+e)%4294967296; h[6]=(h[6]+f)%4294967296; h[7]=(h[7]+g)%4294967296; h[8]=(h[8]+hh)%4294967296
+end
+local out={}
+for i=1,8 do out[i]=_lv_u32be(h[i]) end
+return table.concat(out)
+end
+local _lv_sha256_hex=function(msg)
+local raw=_lv_sha256_raw(msg)
+local hx="0123456789abcdef"
+local parts={}
+for i=1,#raw do local b=string.byte(raw,i); local hi=math.floor(b/16)+1; local lo=(b%16)+1; parts[#parts+1]=string.sub(hx,hi,hi); parts[#parts+1]=string.sub(hx,lo,lo) end
+return table.concat(parts)
+end
+local _lv_hwid_calc=function()
+local _ga=""; local _gb=""; local _gc="0"
+pcall(function() if gethwid then _ga=tostring(gethwid()) end end)
+pcall(function() local _svc=game:GetService("RbxAnalyticsService"); if _svc then _gb=tostring(_svc:GetClientId()) end end)
+pcall(function() local _plr=game:GetService("Players").LocalPlayer; if _plr and _plr.UserId then _gc=tostring(_plr.UserId) end end)
+return _lv_sha256_hex("lv-hwid-v2|".._ga.."|".._gb.."|".._gc), (_ga~="" or _gb~=""), _ga
+end
+'''
 
 
 _VM_RUNTIME = r'''
@@ -2070,38 +2276,56 @@ local _K={__KEY__}
 local _P={__POOL__}
 local _EC={__CODE__}
 local _M={__META__}
+local _poolperm={__POOLPERM__}
+local _oprem={__OPREM__}
 local _bx=bit32.bxor
+local _bor=bit32.bor
+local _rsh=bit32.rshift
+local _lsh=bit32.lshift
+local _m32=function(a,b) local al=a%65536; local ah=(a-al)/65536; local bl=b%65536; local bh=(b-bl)/65536; return (al*bl+(((al*bh+ah*bl)%65536)*65536))%4294967296 end
+local _s32g=function(x) x=(x+2654435769)%4294967296; x=_bx(x,math.floor(x/65536))%4294967296; x=_m32(x,2246822507)%4294967296; x=_bx(x,math.floor(x/8192))%4294967296; x=_m32(x,3266489909)%4294967296; x=_bx(x,math.floor(x/65536))%4294967296; return x end
+__LVSHA__
 local _s0=_K[1]+_K[2]*256+_K[3]*65536+_K[4]*16777216
 _s0=_bx(_s0,2654435769)
 if _s0<0 then _s0=_s0+4294967296 end
+local _bind=__BINDHASH__
+if _bind>=1 then
+  local _xh=(getgenv and getgenv()._lv_hwid) or ""
+  local _xs=(getgenv and getgenv()._lv_skey) or ""
+  if _bind==2 and _xs=="" then if getgenv and getgenv()._lv_report then pcall(getgenv()._lv_report,"session_missing") end return end
+  local _calcOk,_calc,_calcConf,_rawA=pcall(_lv_hwid_calc); if not _calcOk then _calc=""; _calcConf=false; _rawA="" end
+  if _xh=="" and _xs=="" then _xh=_calc elseif _xh~="" and _calcConf and _calc~=_xh and _xh~=_rawA then if getgenv and getgenv()._lv_report then pcall(getgenv()._lv_report,"integrity") end return end
+  if _xs~="" then if _xh~="" then _xh=_xh.."|".._xs else _xh=_xs end end
+  for _i=1,#_xh do local _bb=string.byte(_xh,_i); _s0=_bx(_s0,_bb)%4294967296; _s0=_s32g(_s0); _s0=_bx(_s0,(_bb*31)%256)%4294967296; _s0=_s32g(_s0); _s0=_s32g(_s0) end
+end
 local _h=5381
 for _i=1,#_P do local _s=_P[_i]; for _j=1,#_s do _h=(_h*33+string.byte(_s,_j))%4294967296 end end
 for _i=1,#_EC do local _c=_EC[_i]; for _j=1,#_c do _h=(_h*33+_c[_j])%4294967296 end end
-if _h~=__CHECKSUM__ then error("luavault 1.1 obf: integrity check failed") end
+if _h~=__CHECKSUM__ then if getgenv and getgenv()._lv_report then pcall(getgenv()._lv_report,"integrity") end return end
 local _env=(getgenv and getgenv()) or _G
 if _env==nil then return end
 if typeof and typeof(game)~="Instance" then return end
-local _const=function(_idx)
-  local _st=(_s0+_idx*974711)%4294967296
-  local _s=_P[_idx]
-  local _o={}
-  for _j=1,#_s do _st=(_st*1664525+1013904223)%4294967296; _o[_j]=string.char(_bx(string.byte(_s,_j),math.floor(_st/16777216))) end
-  local _raw=table.concat(_o)
-  local _t=string.sub(_raw,1,1)
-  if _t=="s" then return string.sub(_raw,2)
-  elseif _t=="n" then return tonumber(string.sub(_raw,2))
-  elseif _t=="t" then return true
-  elseif _t=="f" then return false
-  else return nil end
-end
+if string.char(65)~="A" or string.byte("A",1)~=65 or bit32.bxor(5,3)~=6 or table.concat({"a","b"})~="ab" or math.floor(7/2)~=3 then if getgenv and getgenv()._lv_report then pcall(getgenv()._lv_report,"env_sanity") end return end
 local _protos={}
+local _chain=_s0
+local _ph=5381
+for _i=1,#_P do local _s=_P[_i]; for _j=1,#_s do _ph=(_ph*33+string.byte(_s,_j))%4294967296 end end
 for _pi=1,#_EC do
-  local _st=(_s0+_pi*2654435761)%4294967296
+  local _st=_bx((_chain+_pi*2654435761)%4294967296,_ph)%4294967296
+  local _seedp=_st
   local _enc=_EC[_pi]
   local _code={}
-  for _j=1,#_enc do _st=(_st*1664525+1013904223)%4294967296; local _v=_bx(_enc[_j],math.floor(_st/16777216)); if _v>=2147483648 then _v=_v-4294967296 end; _code[_j]=_v end
+  local _prevw=0
+  local _st2=_bx(_st,2246822519)%4294967296
+  if _st2==0 then _st2=2654435769 end
+  local _st3=_bx(_st,3266489917)%4294967296
+  if _st3==0 then _st3=2654435769 end
+  for _rj=1,11 do _st3=_s32g(_st3) end
+  if _st==0 then _st=2654435769 end
+  for _j=1,#_enc do _st=_s32g(_st); _st2=_s32g(_st2); _st3=_s32g(_st3); local _rr=(math.floor(_st3/65536)%31)+1; local _ev=_enc[_j]; local _x=_bor(_rsh(_ev,_rr),_lsh(_ev,32-_rr))%4294967296; local _v=_bx(_bx(_bx(_bx(_x,_st),_st2),_st3),_prevw); if _v>=2147483648 then _v=_v-4294967296 end; _prevw=_v; _code[_j]=_v end
+  _chain=_bx(_seedp,_prevw)%4294967296; _chain=_s32g(_chain)
   local _m=_M[_pi]
-  _protos[_pi]={code=_code,nparams=_m[1],isvararg=(_m[2]==1),maxslots=_m[3]}
+  _protos[_pi]={code=_code,nparams=_m[1],isvararg=(_m[2]==1),maxslots=_m[3],chk=_m[4]}
 end
 _EC=nil
 local _geniter=function(_a,_b,_c)
@@ -2137,11 +2361,15 @@ _run=function(_proto,_ups,_args)
   local _sp=0
   local _ln=0
   local _ip=1
+  local _tick=0
+  local _expchk=_proto.chk
   while true do
-    local _op=_code[_ip]
+    local _op=_oprem[_code[_ip]]
     _ip=_ip+1
+    _tick=_tick+1
+    if _tick>=16384 then _tick=0; local _h=5381; for _j=1,#_code do _h=(_h*33+_code[_j])%4294967296 end; if _h~=_expchk then if getgenv and getgenv()._lv_report then pcall(getgenv()._lv_report,"integrity") end return end end
     if _op==__OP_LOADK__ then
-      local _x=_code[_ip]; _ip=_ip+1; _sp=_sp+1; _st[_sp]=_const(_x)
+      local _x=_code[_ip]; _ip=_ip+1; local _cv=nil; do local _pi=_poolperm[_x]; local _st=(_s0+_pi*974711)%4294967296; local _s=_P[_pi]; local _o={}; if _st==0 then _st=2654435769 end; local _st2=_bx(_st,2246822519)%4294967296; if _st2==0 then _st2=2654435769 end; for _rj=1,3 do _st2=_s32g(_st2) end; local _st3=_bx(_st,3266489917)%4294967296; if _st3==0 then _st3=2654435769 end; for _rj=1,5 do _st3=_s32g(_st3) end; for _j=1,#_s do _st=_s32g(_st); _st2=_s32g(_st2); _st3=_s32g(_st3); local _eb=string.byte(_s,_j); local _rr=(math.floor(_st2/65536)%7)+1; local _pw=2^_rr; local _xb=(math.floor(_eb/_pw)+(_eb%_pw)*(256/_pw))%256; _o[_j]=string.char(_bx(_bx(_bx(_xb,math.floor(_st/16777216)),math.floor(_st2/256)%256),math.floor(_st3/65536)%256)) end; local _raw=""; if #_o>4096 then _raw=table.concat(_o) else for _j=1,#_o do _raw=_raw.._o[_j] end end; local _t=string.byte(_raw,1); if _t==115 then local _parts={}; local _pos=2; while true do local _ln=string.byte(_raw,_pos); if _ln==nil or _ln==0 then break end; local _fr=""; for _k=_pos+1,_pos+_ln do _fr=_fr..string.char(string.byte(_raw,_k)); string.char(1) end; _parts[#_parts+1]=_fr; string.char(1); _pos=_pos+_ln+1 end; _cv=""; if #_parts>64 then _cv=table.concat(_parts) else for _j=1,#_parts do _cv=_cv.._parts[_j] end end elseif _t==110 then local _ns=""; for _k=2,#_raw do _ns=_ns..string.char(string.byte(_raw,_k)); string.char(1) end; _cv=tonumber(_ns) elseif _t==116 then _cv=true elseif _t==102 then _cv=false end end; _sp=_sp+1; _st[_sp]=_cv
     elseif _op==__OP_LOADNIL__ then
       _sp=_sp+1; _st[_sp]=nil
     elseif _op==__OP_POP__ then
@@ -2157,9 +2385,9 @@ _run=function(_proto,_ups,_args)
     elseif _op==__OP_SETUP__ then
       local _x=_code[_ip]; _ip=_ip+1; local _v=_st[_sp]; _st[_sp]=nil; _sp=_sp-1; local _b=_ups[_x]; if _b then _b.v=_v else _ups[_x]={v=_v} end
     elseif _op==__OP_GETGLOBAL__ then
-      local _x=_code[_ip]; _ip=_ip+1; _sp=_sp+1; _st[_sp]=_env[_const(_x)]
+      local _x=_code[_ip]; _ip=_ip+1; local _cv=nil; do local _pi=_poolperm[_x]; local _st=(_s0+_pi*974711)%4294967296; local _s=_P[_pi]; local _o={}; if _st==0 then _st=2654435769 end; local _st2=_bx(_st,2246822519)%4294967296; if _st2==0 then _st2=2654435769 end; for _rj=1,3 do _st2=_s32g(_st2) end; local _st3=_bx(_st,3266489917)%4294967296; if _st3==0 then _st3=2654435769 end; for _rj=1,5 do _st3=_s32g(_st3) end; for _j=1,#_s do _st=_s32g(_st); _st2=_s32g(_st2); _st3=_s32g(_st3); local _eb=string.byte(_s,_j); local _rr=(math.floor(_st2/65536)%7)+1; local _pw=2^_rr; local _xb=(math.floor(_eb/_pw)+(_eb%_pw)*(256/_pw))%256; _o[_j]=string.char(_bx(_bx(_bx(_xb,math.floor(_st/16777216)),math.floor(_st2/256)%256),math.floor(_st3/65536)%256)) end; local _raw=""; if #_o>4096 then _raw=table.concat(_o) else for _j=1,#_o do _raw=_raw.._o[_j] end end; local _t=string.byte(_raw,1); if _t==115 then local _parts={}; local _pos=2; while true do local _ln=string.byte(_raw,_pos); if _ln==nil or _ln==0 then break end; local _fr=""; for _k=_pos+1,_pos+_ln do _fr=_fr..string.char(string.byte(_raw,_k)); string.char(1) end; _parts[#_parts+1]=_fr; string.char(1); _pos=_pos+_ln+1 end; _cv=""; if #_parts>64 then _cv=table.concat(_parts) else for _j=1,#_parts do _cv=_cv.._parts[_j] end end elseif _t==110 then local _ns=""; for _k=2,#_raw do _ns=_ns..string.char(string.byte(_raw,_k)); string.char(1) end; _cv=tonumber(_ns) elseif _t==116 then _cv=true elseif _t==102 then _cv=false end end; _sp=_sp+1; _st[_sp]=_env[_cv]
     elseif _op==__OP_SETGLOBAL__ then
-      local _x=_code[_ip]; _ip=_ip+1; local _v=_st[_sp]; _st[_sp]=nil; _sp=_sp-1; _env[_const(_x)]=_v
+      local _x=_code[_ip]; _ip=_ip+1; local _pv=_st[_sp]; _st[_sp]=nil; _sp=_sp-1; local _cv=nil; do local _pi=_poolperm[_x]; local _st=(_s0+_pi*974711)%4294967296; local _s=_P[_pi]; local _o={}; if _st==0 then _st=2654435769 end; local _st2=_bx(_st,2246822519)%4294967296; if _st2==0 then _st2=2654435769 end; for _rj=1,3 do _st2=_s32g(_st2) end; local _st3=_bx(_st,3266489917)%4294967296; if _st3==0 then _st3=2654435769 end; for _rj=1,5 do _st3=_s32g(_st3) end; for _j=1,#_s do _st=_s32g(_st); _st2=_s32g(_st2); _st3=_s32g(_st3); local _eb=string.byte(_s,_j); local _rr=(math.floor(_st2/65536)%7)+1; local _pw=2^_rr; local _xb=(math.floor(_eb/_pw)+(_eb%_pw)*(256/_pw))%256; _o[_j]=string.char(_bx(_bx(_bx(_xb,math.floor(_st/16777216)),math.floor(_st2/256)%256),math.floor(_st3/65536)%256)) end; local _raw=""; if #_o>4096 then _raw=table.concat(_o) else for _j=1,#_o do _raw=_raw.._o[_j] end end; local _t=string.byte(_raw,1); if _t==115 then local _parts={}; local _pos=2; while true do local _ln=string.byte(_raw,_pos); if _ln==nil or _ln==0 then break end; local _fr=""; for _k=_pos+1,_pos+_ln do _fr=_fr..string.char(string.byte(_raw,_k)); string.char(1) end; _parts[#_parts+1]=_fr; string.char(1); _pos=_pos+_ln+1 end; _cv=""; if #_parts>64 then _cv=table.concat(_parts) else for _j=1,#_parts do _cv=_cv.._parts[_j] end end elseif _t==110 then local _ns=""; for _k=2,#_raw do _ns=_ns..string.char(string.byte(_raw,_k)); string.char(1) end; _cv=tonumber(_ns) elseif _t==116 then _cv=true elseif _t==102 then _cv=false end end; _env[_cv]=_pv
     elseif _op==__OP_GETVARARG__ then
       local _x=_code[_ip]; _ip=_ip+1; _sp=_sp+1; _st[_sp]=_va[_x]
     elseif _op==__OP_GETVARARGALL__ then
@@ -2177,9 +2405,9 @@ _run=function(_proto,_ups,_args)
     elseif _op==__OP_GETTABLE__ then
       local _k=_st[_sp]; local _t=_st[_sp-1]; _st[_sp]=nil; _st[_sp-1]=_t[_k]; _sp=_sp-1
     elseif _op==__OP_GETFIELD__ then
-      local _x=_code[_ip]; _ip=_ip+1; local _t=_st[_sp]; _st[_sp]=_t[_const(_x)]
+      local _x=_code[_ip]; _ip=_ip+1; local _pv=_st[_sp]; local _cv=nil; do local _pi=_poolperm[_x]; local _st=(_s0+_pi*974711)%4294967296; local _s=_P[_pi]; local _o={}; if _st==0 then _st=2654435769 end; local _st2=_bx(_st,2246822519)%4294967296; if _st2==0 then _st2=2654435769 end; for _rj=1,3 do _st2=_s32g(_st2) end; local _st3=_bx(_st,3266489917)%4294967296; if _st3==0 then _st3=2654435769 end; for _rj=1,5 do _st3=_s32g(_st3) end; for _j=1,#_s do _st=_s32g(_st); _st2=_s32g(_st2); _st3=_s32g(_st3); local _eb=string.byte(_s,_j); local _rr=(math.floor(_st2/65536)%7)+1; local _pw=2^_rr; local _xb=(math.floor(_eb/_pw)+(_eb%_pw)*(256/_pw))%256; _o[_j]=string.char(_bx(_bx(_bx(_xb,math.floor(_st/16777216)),math.floor(_st2/256)%256),math.floor(_st3/65536)%256)) end; local _raw=""; if #_o>4096 then _raw=table.concat(_o) else for _j=1,#_o do _raw=_raw.._o[_j] end end; local _t=string.byte(_raw,1); if _t==115 then local _parts={}; local _pos=2; while true do local _ln=string.byte(_raw,_pos); if _ln==nil or _ln==0 then break end; local _fr=""; for _k=_pos+1,_pos+_ln do _fr=_fr..string.char(string.byte(_raw,_k)); string.char(1) end; _parts[#_parts+1]=_fr; string.char(1); _pos=_pos+_ln+1 end; _cv=""; if #_parts>64 then _cv=table.concat(_parts) else for _j=1,#_parts do _cv=_cv.._parts[_j] end end elseif _t==110 then local _ns=""; for _k=2,#_raw do _ns=_ns..string.char(string.byte(_raw,_k)); string.char(1) end; _cv=tonumber(_ns) elseif _t==116 then _cv=true elseif _t==102 then _cv=false end end; _st[_sp]=_pv[_cv]
     elseif _op==__OP_SETFIELD__ then
-      local _x=_code[_ip]; _ip=_ip+1; local _v=_st[_sp]; _st[_sp]=nil; _sp=_sp-1; _st[_sp][_const(_x)]=_v
+      local _x=_code[_ip]; _ip=_ip+1; local _pv=_st[_sp]; _st[_sp]=nil; _sp=_sp-1; local _cv=nil; do local _pi=_poolperm[_x]; local _st=(_s0+_pi*974711)%4294967296; local _s=_P[_pi]; local _o={}; if _st==0 then _st=2654435769 end; local _st2=_bx(_st,2246822519)%4294967296; if _st2==0 then _st2=2654435769 end; for _rj=1,3 do _st2=_s32g(_st2) end; local _st3=_bx(_st,3266489917)%4294967296; if _st3==0 then _st3=2654435769 end; for _rj=1,5 do _st3=_s32g(_st3) end; for _j=1,#_s do _st=_s32g(_st); _st2=_s32g(_st2); _st3=_s32g(_st3); local _eb=string.byte(_s,_j); local _rr=(math.floor(_st2/65536)%7)+1; local _pw=2^_rr; local _xb=(math.floor(_eb/_pw)+(_eb%_pw)*(256/_pw))%256; _o[_j]=string.char(_bx(_bx(_bx(_xb,math.floor(_st/16777216)),math.floor(_st2/256)%256),math.floor(_st3/65536)%256)) end; local _raw=""; if #_o>4096 then _raw=table.concat(_o) else for _j=1,#_o do _raw=_raw.._o[_j] end end; local _t=string.byte(_raw,1); if _t==115 then local _parts={}; local _pos=2; while true do local _ln=string.byte(_raw,_pos); if _ln==nil or _ln==0 then break end; local _fr=""; for _k=_pos+1,_pos+_ln do _fr=_fr..string.char(string.byte(_raw,_k)); string.char(1) end; _parts[#_parts+1]=_fr; string.char(1); _pos=_pos+_ln+1 end; _cv=""; if #_parts>64 then _cv=table.concat(_parts) else for _j=1,#_parts do _cv=_cv.._parts[_j] end end elseif _t==110 then local _ns=""; for _k=2,#_raw do _ns=_ns..string.char(string.byte(_raw,_k)); string.char(1) end; _cv=tonumber(_ns) elseif _t==116 then _cv=true elseif _t==102 then _cv=false end end; _st[_sp][_cv]=_pv
     elseif _op==__OP_CALL__ then
       local _nf=_code[_ip]; local _mr=_code[_ip+1]; local _nr=_code[_ip+2]; _ip=_ip+3
       local _na2=_nf+(_mr==1 and _ln or 0)
@@ -2310,7 +2538,7 @@ _run=function(_proto,_ups,_args)
     elseif _op==__OP_ROT3__ then
       local _a=_st[_sp-2]; _st[_sp-2]=_st[_sp-1]; _st[_sp-1]=_st[_sp]; _st[_sp]=_a
     else
-      error("luavault 1.1 obf: bad instruction "..tostring(_op))
+      if getgenv and getgenv()._lv_report then pcall(getgenv()._lv_report,"integrity") end return
     end
   end
 end
@@ -2319,39 +2547,70 @@ return _run(_protos[1],{},_a)
 '''
 
 
-def _build_enc_chunk(code):
+def _build_enc_chunk(code, seed_extra=None):
     data = code.encode("utf-8")
-    key = _secrets.token_bytes(16)
-    # cyclic XOR in 8KB chunks (fast big-int xor in Python, simple loop in Lua)
+    seed = int.from_bytes(_secrets.token_bytes(4), "little") or 2654435769
+    st = _bind_derive(seed, seed_extra.encode("utf-8", "ignore")) if seed_extra else seed
     out = bytearray()
-    klen = len(key)
-    pos = 0
-    while pos < len(data):
-        chunk = data[pos:pos + 8192]
-        ks = (key * ((len(chunk) // klen) + 1))[:len(chunk)]
-        v = int.from_bytes(chunk, "little") ^ int.from_bytes(ks, "little")
-        out += v.to_bytes(len(chunk), "little")
-        pos += len(chunk)
+    prev = 0
+    st2 = ((st ^ 2246822519) & 0xFFFFFFFF) or 2654435769
+    for _ in range(7):
+        st2 = _xs32_step(st2)
+    st3 = ((st ^ 3266489917) & 0xFFFFFFFF) or 2654435769
+    for _ in range(11):
+        st3 = _xs32_step(st3)
+    for _bi, b in enumerate(data, start=1):
+        st = _xs32_step(st)
+        st2 = _xs32_step(st2)
+        st3 = _xs32_step(st3)
+        _xb = b ^ ((st & 0xFF) ^ ((st2 >> 8) & 0xFF) ^ ((st3 >> 16) & 0xFF) ^ prev)
+        _rr = ((_bi * 5) % 7) + 1
+        eb = ((_xb << _rr) | (_xb >> (8 - _rr))) & 0xFF
+        out.append(eb)
+        prev = eb
     h = 5381
     for b in out:
         h = ((h * 33) + b) & 0xFFFFFFFF
-    header = "-- luavault 1.1 obf\n-- build: ENC | luavault-auth\n"
+    h2 = 5381
+    for _i2, b in enumerate(out, start=1):
+        h2 = ((h2 * 131) + b + _i2) & 0xFFFFFFFF
+    header = "-- luavalut-protect v1.1\n"
+    _encd = _esc_bytes(bytes(out))
     body = (
-        "local _K={" + ",".join(str(b) for b in key) + "}\n"
-        "local _d=\"" + _esc_bytes(bytes(out)) + "\"\n"
+        "local _K=" + str(seed) + "\n"
+        "local _d=\"" + _encd + "\"\n"
         "local _h=5381\n"
         "for _i=1,#_d do _h=(_h*33+string.byte(_d,_i))%4294967296 end\n"
-        "if _h~=" + str(h) + " then error(\"luavault 1.1 obf: integrity check failed\") end\n"
+        "local _h2=5381\n"
+        "for _i=1,#_d do _h2=(_h2*131+string.byte(_d,_i)+_i)%4294967296 end\n"
+        "if _h~=" + str(h) + " or _h2~=" + str(h2) + " then if getgenv and getgenv()._lv_report then pcall(getgenv()._lv_report,\"integrity\") end return end\n"
         "local _env=(getgenv and getgenv()) or _G\n"
         "if _env==nil then return end\n"
         "if typeof and typeof(game)~=\"Instance\" then return end\n"
-        "local _o={}; local _n=#_K\n"
-        "for _i=1,#_d do _o[_i]=string.char(bit32.bxor(string.byte(_d,_i),_K[((_i-1)%_n)+1])) end\n"
-        "local _s=table.concat(_o); _o=nil; _d=nil\n"
+        "if string.char(65)~=\"A\" or string.byte(\"A\",1)~=65 or bit32.bxor(5,3)~=6 or table.concat({\"a\",\"b\"})~=\"ab\" or math.floor(7/2)~=3 then if getgenv and getgenv()._lv_report then pcall(getgenv()._lv_report,\"env_sanity\") end return end\n"
+        "local _bx=bit32.bxor\n"
+        "local _m32=function(a,b) local al=a%65536; local ah=(a-al)/65536; local bl=b%65536; local bh=(b-bl)/65536; return (al*bl+(((al*bh+ah*bl)%65536)*65536))%4294967296 end\n"
+        "local _s32g=function(x) x=(x+2654435769)%4294967296; x=_bx(x,math.floor(x/65536))%4294967296; x=_m32(x,2246822507)%4294967296; x=_bx(x,math.floor(x/8192))%4294967296; x=_m32(x,3266489909)%4294967296; x=_bx(x,math.floor(x/65536))%4294967296; return x end\n"
+        + _LV_SHA_LUA
+        + "local _bind=" + (("2" if "|" in seed_extra else "1") if seed_extra else "0") + "\n"
+        "if _bind>=1 then\n"
+        "  local _xh=(getgenv and getgenv()._lv_hwid) or \"\"\n"
+        "  local _xs=(getgenv and getgenv()._lv_skey) or \"\"\n"
+        "  if _bind==2 and _xs==\"\" then if getgenv and getgenv()._lv_report then pcall(getgenv()._lv_report,\"session_missing\") end return end\n"
+        "  local _calcOk,_calc,_calcConf,_rawA=pcall(_lv_hwid_calc); if not _calcOk then _calc=\"\"; _calcConf=false; _rawA=\"\" end\n"
+        "  if _xh==\"\" and _xs==\"\" then _xh=_calc elseif _xh~=\"\" and _calcConf and _calc~=_xh and _xh~=_rawA then if getgenv and getgenv()._lv_report then pcall(getgenv()._lv_report,\"integrity\") end return end\n"
+        "  if _xs~=\"\" then if _xh~=\"\" then _xh=_xh..\"|\".._xs else _xh=_xs end end\n"
+        "  for _i=1,#_xh do local _bb=string.byte(_xh,_i); _K=_bx(_K,_bb)%4294967296; _K=_s32g(_K); _K=_bx(_K,(_bb*31)%256)%4294967296; _K=_s32g(_K); _K=_s32g(_K) end\n"
+        "end\n"
+        "local _st=_K; if _st==0 then _st=2654435769 end; local _st2=_bx(_K,2246822519)%4294967296; if _st2==0 then _st2=2654435769 end; for _rj=1,7 do _st2=_s32g(_st2) end; local _st3=_bx(_K,3266489917)%4294967296; if _st3==0 then _st3=2654435769 end; for _rj=1,11 do _st3=_s32g(_st3) end; local _prev=0; local _o={}\n"
+        "for _i=1,#_d do _st=_s32g(_st); _st2=_s32g(_st2); _st3=_s32g(_st3); local _eb=string.byte(_d,_i); local _rr=((_i*5)%7)+1; local _pw=2^_rr; local _xb=(math.floor(_eb/_pw)+(_eb%_pw)*(256/_pw))%256; _o[_i]=string.char(_bx(_bx(_xb,_bx(_st%256,_bx(math.floor(_st2/256)%256,_prev))),math.floor(_st3/65536)%256)); _prev=_eb end\n"
+        "local _s; if #_o>4096 then _s=table.concat(_o) else _s=\"\"; for _i=1,#_o do _s=_s.._o[_i] end end; _o=nil; _d=nil\n"
         "local _f=loadstring or (_env and _env.loadstring)\n"
-        "if not _f then error(\"luavault 1.1 obf: loadstring unavailable\") end\n"
+        "if not _f then error(\"luavalut-protect v1.1: loadstring unavailable\") end\n"
         "return _f(_s)(...)\n"
     )
+    _di = body.index(_encd, body.index("local _d="))
+    body = _rename_parts([(True, body[:_di]), (False, _encd), (True, body[_di + len(_encd):])])
     return header + body
 
 
@@ -2362,10 +2621,10 @@ _FORCE_ENC_TRIGGERS = (
 )
 
 
-def obfuscate_debug(code):
+def obfuscate_debug(code, seed_extra=None):
     """Returns (protected_chunk, mode) where mode is 'VM' or 'ENC'."""
     if len(code) > 1500000 or any(t in code for t in _FORCE_ENC_TRIGGERS):
-        return _build_enc_chunk(code), "ENC"
+        return _build_enc_chunk(code, seed_extra), "ENC"
     try:
         toks = _Lexer(code).tokenize()
         stmts = _Parser(toks).parse_chunk()
@@ -2381,34 +2640,34 @@ def obfuscate_debug(code):
         }
         if any(pr is None for pr in obf.protos):
             raise _CompileError("missing proto")
-        return _build_vm_chunk(obf.protos, obf.pool), "VM"
+        return _build_vm_chunk(obf.protos, obf.pool, seed_extra), "VM"
     except Exception:
-        return _build_enc_chunk(code), "ENC"
+        return _build_enc_chunk(code, seed_extra), "ENC"
 
 
-def obfuscate_code(code):
+def obfuscate_code(code, seed_extra=None):
     try:
-        text, _mode = obfuscate_debug(code)
+        text, _mode = obfuscate_debug(code, seed_extra)
         return text
     except Exception:
-        return "-- luavault 1.1 obf\n" + code
+        return _build_enc_chunk(code, seed_extra)
 
 
-# === luavault 1.1 obf END ===
+# === luavalut-protect v1.1 END ===
 
 _OBF_CACHE = {}
 
 
-def obfuscate_cached(code: str) -> str:
-    """تشفير luavault 1.1 obf مع كاش في الذاكرة — نفس الكود ما بيتصغرش مرتين."""
+def obfuscate_cached(code: str, seed_extra=None) -> str:
+    """luavault."""
     try:
-        digest = hashlib.sha256(code.encode("utf-8", "ignore")).hexdigest()[:16]
+        digest = hashlib.sha256(code.encode("utf-8", "ignore")).hexdigest()[:16] + ":" + (seed_extra or "")
     except Exception:
-        return obfuscate_code(code)
+        return obfuscate_code(code, seed_extra)
     hit = _OBF_CACHE.get(digest)
     if hit is not None:
         return hit
-    out = obfuscate_code(code)
+    out = obfuscate_code(code, seed_extra)
     if len(_OBF_CACHE) > 64:
         _OBF_CACHE.clear()
     _OBF_CACHE[digest] = out
@@ -2416,238 +2675,374 @@ def obfuscate_cached(code: str) -> str:
 
 
 # ============================================================
-# luavault fake loader — الناتج الخارجي حروف بس (من غير أي رقم ومن غير math):
-# لودر وهمي شكله بريء، جواه اللودر الحقيقي المشفر VM/ENC + XOR + checksum
-# ضد التلاعب، وبيشتغل في بيئة روبلوكس بس (typeof game == Instance).
+
+
+
 # ============================================================
 _FAKE_ALPH = "abcdefghijklmnopqrstuvwxyzABCDEF"
-_FAKE_TEMPLATE = r'''-- luavault obf fake loader
--- runtime only inside your game client
-local xAlpha = "__ALPH__"
-local xBlob = "__BLOB__"
-local xDecoyOne = "please wait while your content is loading"
-local xDecoyTwo = "something unexpected happened please try later"
-local xDecoyFn = function() return "hello there nice to see you friend" end
-
-local function xXorFn(xLeft, xRight)
-  local xRes = #""
-  local xPow = #"a"
-  while xLeft > #"" or xRight > #"" do
-    local xBitA = xLeft % #"aa"
-    local xBitB = xRight % #"aa"
-    if xBitA ~= xBitB then xRes = xRes + xPow end
-    xLeft = xLeft // #"aa"
-    xRight = xRight // #"aa"
-    xPow = xPow * #"aa"
-  end
-  return xRes
-end
-
-local function xIdxFn(xCh)
-  local xVal = string.find(xAlpha, xCh, #"a", true)
-  return xVal
-end
-
-local function xByteFn(xPos)
-  local xIa = xIdxFn(string.sub(xBlob, xPos, xPos))
-  local xIb = xIdxFn(string.sub(xBlob, xPos + #"a", xPos + #"a"))
-  return (xIa - #"a") * #xAlpha + (xIb - #"a")
-end
-
-local xState = #""
-local xDone = false
-local xFail = false
-local xPlain = ""
-local xExpect = #""
-local xSeedA = #""
-local xSeedB = #""
-local xCursor = #"a"
-
-while xDone == false do
-  if xState == #"" then
-    local xEnvOk = false
-    if typeof(game) == "Instance" then
-      local xHsOk, xHs = pcall(function() return game:GetService("HttpService") end)
-      xEnvOk = xHsOk and xHs ~= nil
-    end
-    if xEnvOk then
-      xState = xState + #"a"
-    else
-      xDone = true
-      xFail = true
-    end
-  elseif xState == #"a" then
-    local xMult = #xAlpha * #"aaaaaaaa"
-    xCursor = #"a"
-    xSeedA = xByteFn(xCursor)
-    xCursor = xCursor + #"aa"
-    xSeedB = xByteFn(xCursor)
-    xCursor = xCursor + #"aa"
-    for xK = #"a", #"aaaa" do
-      xExpect = xExpect * xMult + xByteFn(xCursor)
-      xCursor = xCursor + #"aa"
-    end
-    xState = xState + #"a"
-  elseif xState == #"aa" then
-    local xMult = #xAlpha * #"aaaaaaaa"
-    local xModv = xMult * xMult * xMult * xMult
-    local xStep = #xAlpha + #"a"
-    local xParts = {}
-    local xCount = #""
-    local xHash = #""
-    local xMax = #xAlpha * #"aaaaaaaa" - #"a"
-    while xCursor <= #xBlob do
-      local xEnc = xByteFn(xCursor)
-      if xEnc > xMax then
-        xHash = xExpect + #"a"
-        break
-      end
-      local xKeyByte = (xSeedA + xCount * xSeedB) % xMult
-      local xPlainByte = xXorFn(xEnc, xKeyByte)
-      xParts[#xParts + #"a"] = string.char(xPlainByte)
-      xHash = ((xHash * xStep) + xPlainByte) % xModv
-      xCount = xCount + #"a"
-      xCursor = xCursor + #"aa"
-    end
-    xPlain = table.concat(xParts)
-    xBlob = ""
-    if xHash == xExpect then
-      xState = xState + #"a"
-    else
-      xDone = true
-      xFail = true
-    end
-  elseif xState == #"aaa" then
-    local xLoader = loadstring or load
-    local xChunk = xLoader and xLoader(xPlain) or nil
-    xPlain = ""
-    if xChunk ~= nil then
-      local xRunOk, xRunErr = pcall(xChunk)
-      if xRunOk == false then warn(xDecoyTwo) end
-    end
-    xDone = true
-  end
-end
-
-if xFail then
-  warn(xDecoyOne)
-  print(xDecoyTwo)
-end
-'''
-_FAKE_NAMES = [
-    "xAlpha", "xBlob", "xDecoyOne", "xDecoyTwo", "xDecoyFn", "xXorFn",
-    "xLeft", "xRight", "xRes", "xPow", "xBitA", "xBitB", "xIdxFn",
-    "xCh", "xVal", "xByteFn", "xPos", "xIa", "xIb", "xState", "xDone",
-    "xFail", "xPlain", "xExpect", "xSeedA", "xSeedB", "xCursor",
-    "xParts", "xCount", "xHash", "xMult", "xModv", "xStep", "xEnc",
-    "xKeyByte", "xPlainByte", "xChunk", "xRunOk", "xRunErr", "xEnvOk",
-    "xHsOk", "xHs", "xK", "xLoader", "xMax",
+_FAKE_NAME_POOL = [
+    "Flickr", "Harbor", "Velvet", "Quartz", "Orbit", "Atlas", "Echo", "Onyx",
+    "Marble", "Cedar", "Fable", "Glacier", "Pixel", "Nova", "Zenith", "Willow",
+    "Basalt", "Cobalt", "Sable", "Tundra", "Umber", "Vesper", "Wicket", "Yarrow",
+    "Zephyr", "Mason", "Rowan", "Sorrel", "Talon", "Vireo", "Lumen", "Juniper",
 ]
-_FAKE_KEYWORDS = {
-    "and", "break", "do", "else", "elseif", "end", "false", "for",
-    "function", "goto", "if", "in", "local", "nil", "not", "or",
-    "repeat", "return", "then", "true", "until", "while", "continue",
-}
-_FAKE_BUILTINS = {
-    "string", "table", "pcall", "warn", "print", "typeof", "game",
-    "loadstring", "load", "workspace", "Instance",
-}
-_FAKE_LOWER = "abcdefghijklmnopqrstuvwxyz"
-_FAKE_LETTERS = _FAKE_LOWER + _FAKE_LOWER.upper()
+_DECOY_GREETINGS = [
+    "Welcome back, valued customer",
+    "Welcome! Your session is ready",
+    "Welcome to the service",
+]
+_DECOY_STRINGS = ["main-menu", "settings-panel", "asset-bundle", "user-profile", "content-pack", "session-data", "interface-v2", "atlas-pack"]
 
 
-def _fake_rand_name(rng):
-    while True:
-        n = rng.randint(6, 11)
-        name = rng.choice(_FAKE_LOWER) + "".join(
-            rng.choice(_FAKE_LETTERS) for _ in range(n - 1)
-        )
-        low = name.lower()
-        if "math" in low or low in _FAKE_KEYWORDS or name in _FAKE_BUILTINS:
-            continue
-        return name
+def _fake_cuts(seed, n):
+    if n < 96:
+        return [(0, n)]
+    q = max(1, n // 5)
+    r = _xs32_step(seed & 0xFFFFFFFF)
+    c1 = q + (r % q)
+    r2 = _xs32_step(r)
+    c2 = c1 + q + (r2 % q)
+    return [(0, c1), (c1, c2), (c2, n)]
 
 
-def _fake_wrap(code: str) -> str:
-    inner = obfuscate_cached(code).encode("utf-8")
-    base_seed = hashlib.sha256(code.encode("utf-8", "ignore")).hexdigest()
-    for attempt in range(80):
+def _fake_seg_encrypt(inner, seed, exp):
+    n = len(inner)
+    st = seed & 0xFFFFFFFF
+    idx = list(range(n))
+    for i in range(n - 1, 0, -1):
+        st = _xs32_step(st)
+        j = st % (i + 1)
+        idx[i], idx[j] = idx[j], idx[i]
+    transposed = bytes(inner[idx[k]] for k in range(n))
+    idx2 = list(range(n))
+    for i in range(n - 1, 0, -1):
+        st = _xs32_step(st)
+        j = st % (i + 1)
+        idx2[i], idx2[j] = idx2[j], idx2[i]
+    transposed = bytes(transposed[idx2[k]] for k in range(n))
+    st2 = seed & 0xFFFFFFFF
+    for _ in range(7):
+        st2 = _xs32_step(st2)
+    if st2 == 0:
+        st2 = 4294967295
+    st3 = seed & 0xFFFFFFFF
+    for _ in range(13):
+        st3 = _xs32_step(st3)
+    if st3 == 0:
+        st3 = 4294967295
+    enc = bytearray()
+    prev_plain = b""
+    for pi, (a, b) in enumerate(_fake_cuts(seed, n)):
+        if pi > 0:
+            ha = 5381
+            hb = 0
+            for ii, bb in enumerate(prev_plain):
+                ha = ((ha * 33) + bb) & 0xFFFFFFFF
+                hb = ((hb * 131) + bb + (ii + 1)) & 0xFFFFFFFF
+            st = _xs32_step((st ^ ha) & 0xFFFFFFFF)
+            st2 = _xs32_step((st2 ^ hb) & 0xFFFFFFFF)
+            st3 = _xs32_step((st3 ^ (ha ^ hb)) & 0xFFFFFFFF)
+        prev = 0
+        part_plain = transposed[a:b]
+        for tb in part_plain:
+            st = _xs32_step(st)
+            st2 = _xs32_step(st2)
+            st3 = _xs32_step(st3)
+            eb = tb ^ ((st & 0xFF) ^ ((st2 >> 8) & 0xFF) ^ ((st3 >> 16) & 0xFF) ^ prev)
+            enc.append(eb)
+            prev = eb
+        prev_plain = part_plain
+    h1 = 0
+    h2 = 0
+    for i, bb in enumerate(inner):
+        h1 = ((h1 * 33) + bb) & 0xFFFFFFFF
+        h2 = ((h2 * 131) + bb + (i + 1)) & 0xFFFFFFFF
+    return (
+        seed.to_bytes(4, "big")
+        + int(exp).to_bytes(8, "big")
+        + h1.to_bytes(4, "big")
+        + h2.to_bytes(4, "big")
+        + bytes(enc)
+    )
+
+
+def _fake_decoy_inner(rng):
+    _g = rng.choice(_DECOY_GREETINGS)
+    _n = rng.randint(5, 15)
+    return (
+        f'local greeting = "{_g}"\n'
+        "print(greeting)\n"
+        'print("license check passed")\n'
+        "local total = 0\n"
+        f"for i = 1, {_n} do total += i end\n"
+        'print("total", total)\n'
+        'print("session started")\n'
+        'warn("please wait while your content is loading")\n'
+    )
+
+
+def _fake_wrap(code: str, ttl: int = 0, seed_extra=None) -> str:
+    inner = obfuscate_cached(code, seed_extra).encode("utf-8")
+    exp = int(time.time()) + int(ttl) if ttl else 0
+    base_seed = hashlib.sha256(code.encode("utf-8", "ignore")).hexdigest() + ":" + str(int(ttl)) + ":" + (seed_extra or "")
+    for attempt in range(20):
         rng = random.Random(base_seed + ":" + str(attempt))
-        a = rng.randrange(256)
-        b = rng.randrange(256)
-        enc = bytes(inner[i] ^ ((a + i * b) % 256) for i in range(len(inner)))
-        h = 0
-        for by in inner:
-            h = ((h * 33) + by) % (256 ** 4)
-        payload = bytes([a, b]) + h.to_bytes(4, "big") + enc
-        blob = "".join(_FAKE_ALPH[by // 32] + _FAKE_ALPH[by % 32] for by in payload)
-        used = set()
-        mapping = {}
-        for canon in sorted(_FAKE_NAMES, key=len, reverse=True):
-            while True:
-                nm = _fake_rand_name(rng)
-                if nm not in used and nm not in _FAKE_NAMES:
-                    used.add(nm)
-                    mapping[canon] = nm
-                    break
-        out = _FAKE_TEMPLATE
-        for canon, nm in mapping.items():
-            out = re.sub(rf"\b{canon}\b", nm, out)
-        out = out.replace("__ALPH__", _FAKE_ALPH).replace("__BLOB__", blob)
-        if re.search(r"\d", out):
+        try:
+            seed_r = rng.randrange(1, 2 ** 32)
+            seed_d = rng.randrange(1, 2 ** 32)
+            seg_r = _fake_seg_encrypt(inner, seed_r, exp)
+            seg_d = _fake_seg_encrypt(obfuscate_cached(_fake_decoy_inner(rng)).encode("utf-8"), seed_d, 0)
+        except Exception:
             continue
-        if "math" in out.lower():
+        blob = seg_r + seg_d
+        pieces = [blob[i:i + 48] for i in range(0, len(blob), 48)]
+        order = list(range(1, len(pieces) + 1))
+        rng.shuffle(order)
+        names = rng.sample(_FAKE_NAME_POOL, 13)
+        (cfg_n, getcfg_n, ui_n, data_n, order_n, decoyarr_n, decoystr_n, bxor_n,
+         mul_n, step_n, dec_n, env_n, asm_n) = names
+        retries = rng.randint(2, 5)
+        timeout = rng.randint(8, 20)
+        decoy_nums = ", ".join(str(rng.randint(100, 9899)) for _ in range(16))
+        decoy_strs = ", ".join('"' + rng.choice(_DECOY_STRINGS) + '"' for _ in range(6))
+        lines = []
+        lines.append("-- luavalut-protect v1.1")
+        lines.append(f"local {cfg_n} = {{ enabled = true, retries = {retries}, timeout = {timeout}, label = \"asset-service\", mode = \"standard\" }}")
+        lines.append(f"local function {getcfg_n}() return {cfg_n} end")
+        lines.append(f"local function {ui_n}()")
+        lines.append("  local gui = Instance.new(\"ScreenGui\")")
+        lines.append("  gui.Name = \"Interface\"")
+        lines.append("  local frame = Instance.new(\"Frame\")")
+        lines.append("  frame.Size = UDim2.new(0, 200, 0, 80)")
+        lines.append("  return gui")
+        lines.append("end")
+        lines.append(f"local {decoyarr_n} = {{ {decoy_nums} }}")
+        lines.append(f"local {decoystr_n} = {{ {decoy_strs} }}")
+        stored = [None] * len(pieces)
+        for _pos, _o in enumerate(order, start=1):
+            stored[_o - 1] = pieces[_pos - 1]
+        lines.append(f"local {data_n} = {{")
+        for pc in stored:
+            lines.append('  "' + _esc_bytes(pc) + '",')
+        lines.append("}")
+        lines.append(f"local {order_n} = {{ {', '.join(str(x) for x in order)} }}")
+        lines.append(f"local {bxor_n} = bit32.bxor")
+        lines.append(f"local function {mul_n}(a, b)")
+        lines.append("  local al = a % 65536")
+        lines.append("  local ah = (a - al) / 65536")
+        lines.append("  local bl = b % 65536")
+        lines.append("  local bh = (b - bl) / 65536")
+        lines.append("  return (al * bl + (((al * bh + ah * bl) % 65536) * 65536)) % 4294967296")
+        lines.append("end")
+        lines.append(f"local function {step_n}(x)")
+        lines.append("  x = (x + 2654435769) % 4294967296")
+        lines.append(f"  x = {bxor_n}(x, math.floor(x / 65536)) % 4294967296")
+        lines.append(f"  x = {mul_n}(x, 0x85EBCA6B)")
+        lines.append(f"  x = {bxor_n}(x, math.floor(x / 8192)) % 4294967296")
+        lines.append(f"  x = {mul_n}(x, 0xC2B2AE35)")
+        lines.append(f"  x = {bxor_n}(x, math.floor(x / 65536)) % 4294967296")
+        lines.append("  return x")
+        lines.append("end")
+        lines.append(f"local function {dec_n}(data, offset, length)")
+        lines.append("  local function rd(pos) return data[offset + pos - 1] end")
+        lines.append("  local seed = rd(1) * 16777216 + rd(2) * 65536 + rd(3) * 256 + rd(4)")
+        lines.append("  local exp = 0")
+        lines.append("  for i = 5, 12 do exp = exp * 256 + rd(i) end")
+        lines.append("  local wantA = rd(13) * 16777216 + rd(14) * 65536 + rd(15) * 256 + rd(16)")
+        lines.append("  local wantB = rd(17) * 16777216 + rd(18) * 65536 + rd(19) * 256 + rd(20)")
+        lines.append("  if exp > 0 and os.time() > exp then return nil end")
+        lines.append("  local n = length - 20")
+        lines.append("  if n <= 0 then return nil end")
+        lines.append("  local st = seed")
+        lines.append("  if st == 0 then st = 2654435769 end")
+        lines.append("  local idx = {}")
+        lines.append("  for i = 1, n do idx[i] = i end")
+        lines.append(f"  for i = n, 2, -1 do st = {step_n}(st); local j = (st % i) + 1; local t = idx[i]; idx[i] = idx[j]; idx[j] = t end")
+        lines.append("  local idxB = {}")
+        lines.append("  for i = 1, n do idxB[i] = i end")
+        lines.append(f"  for i = n, 2, -1 do st = {step_n}(st); local j = (st % i) + 1; local t = idxB[i]; idxB[i] = idxB[j]; idxB[j] = t end")
+        lines.append("  local st2 = seed")
+        lines.append(f"  for i = 1, 7 do st2 = {step_n}(st2) end")
+        lines.append("  if st2 == 0 then st2 = 4294967295 end")
+        lines.append("  local st3 = seed")
+        lines.append(f"  for i = 1, 13 do st3 = {step_n}(st3) end")
+        lines.append("  if st3 == 0 then st3 = 4294967295 end")
+        lines.append("  local c1, c2")
+        lines.append("  if n < 96 then c1 = n; c2 = n else local q = math.floor(n / 5); local r = " + step_n + "(seed); c1 = q + (r % q); local r2 = " + step_n + "(r); c2 = c1 + q + (r2 % q) end")
+        lines.append("  local enc = {}")
+        lines.append("  for i = 1, n do enc[i] = rd(20 + i) end")
+        lines.append("  local trans = {}")
+        lines.append("  local prevPlain = {}")
+        lines.append("  local ranges = { {1, c1}, {c1 + 1, c2}, {c2 + 1, n} }")
+        lines.append("  for p = 1, 3 do")
+        lines.append("    local a1 = ranges[p][1]")
+        lines.append("    local b1 = ranges[p][2]")
+        lines.append("    if a1 <= b1 then")
+        lines.append("      if p > 1 then")
+        lines.append("        local ha = 5381")
+        lines.append("        local hb = 0")
+        lines.append("        for k = 1, #prevPlain do")
+        lines.append("          local bb = prevPlain[k]")
+        lines.append("          ha = (ha * 33 + bb) % 4294967296")
+        lines.append("          hb = (hb * 131 + bb + k) % 4294967296")
+        lines.append("        end")
+        lines.append(f"        st = {step_n}({bxor_n}(st, ha) % 4294967296)")
+        lines.append(f"        st2 = {step_n}({bxor_n}(st2, hb) % 4294967296)")
+        lines.append(f"        st3 = {step_n}({bxor_n}(st3, {bxor_n}(ha, hb)) % 4294967296)")
+        lines.append("      end")
+        lines.append("      local prev = 0")
+        lines.append("      local thisPlain = {}")
+        lines.append("      for i = a1, b1 do")
+        lines.append(f"        st = {step_n}(st)")
+        lines.append(f"        st2 = {step_n}(st2)")
+        lines.append(f"        st3 = {step_n}(st3)")
+        lines.append("        local eb = enc[i]")
+        lines.append(f"        local tb = {bxor_n}({bxor_n}({bxor_n}({bxor_n}(eb, st % 256), math.floor(st2 / 256) % 256), math.floor(st3 / 65536) % 256), prev)")
+        lines.append("        trans[i] = tb")
+        lines.append("        thisPlain[#thisPlain + 1] = tb")
+        lines.append("        prev = eb")
+        lines.append("      end")
+        lines.append("      prevPlain = thisPlain")
+        lines.append("    end")
+        lines.append("  end")
+        lines.append("  local stageA = {}")
+        lines.append("  for k = 1, n do stageA[idxB[k]] = trans[k] end")
+        lines.append("  local plainBytes = {}")
+        lines.append("  for k = 1, n do plainBytes[idx[k]] = stageA[k] end")
+        lines.append("  local ha = 0")
+        lines.append("  local hb = 0")
+        lines.append("  for k = 1, n do")
+        lines.append("    local bb = plainBytes[k]")
+        lines.append("    ha = (ha * 33 + bb) % 4294967296")
+        lines.append("    hb = (hb * 131 + bb + k) % 4294967296")
+        lines.append("  end")
+        lines.append("  if ha ~= wantA or hb ~= wantB then return nil end")
+        lines.append("  local chars = {}")
+        lines.append("  for k = 1, n do chars[k] = string.char(plainBytes[k]) end")
+        lines.append("  return table.concat(chars)")
+        lines.append("end")
+        lines.append(f"local function {env_n}()")
+        lines.append("  if typeof(game) ~= \"Instance\" then return false end")
+        lines.append("  local okHs, hs = pcall(function() return game:GetService(\"HttpService\") end)")
+        lines.append("  if not okHs or hs == nil then return false end")
+        lines.append("  if string.byte(\"A\", 1) ~= 65 or string.char(65) ~= \"A\" then return false end")
+        lines.append("  if table.concat({ \"ab\", \"cd\" }) ~= \"abcd\" then return false end")
+        lines.append("  if math.floor(7 / 2) ~= 3 then return false end")
+        lines.append(f"  if {bxor_n}(5, 3) ~= 6 then return false end")
+        lines.append("  local score = 0")
+        lines.append("  if type(game.PlaceId) == \"number\" then score = score + 1 end")
+        lines.append("  local okPl, pl = pcall(function() return game:GetService(\"Players\") end)")
+        lines.append("  if okPl and pl ~= nil and pl.LocalPlayer ~= nil then score = score + 1 end")
+        lines.append("  if task ~= nil and task.wait ~= nil then score = score + 1 end")
+        lines.append("  if workspace ~= nil then score = score + 1 end")
+        lines.append("  return score >= 3")
+        lines.append("end")
+        lines.append(f"local function {asm_n}()")
+        lines.append("  local ordered = {}")
+        lines.append(f"  for i = 1, #{order_n} do ordered[i] = {data_n}[{order_n}[i]] end")
+        lines.append("  local joined = table.concat(ordered)")
+        lines.append("  local bytes = {}")
+        lines.append("  for i = 1, #joined do bytes[i] = string.byte(joined, i) end")
+        lines.append("  return bytes")
+        lines.append("end")
+        lines.append(f"local blob = {asm_n}()")
+        lines.append(f"local envOk = {env_n}()")
+        lines.append("local chosen = nil")
+        lines.append(f"if envOk then chosen = {dec_n}(blob, 1, {len(seg_r)}) end")
+        lines.append(f"if chosen == nil then chosen = {dec_n}(blob, {len(seg_r) + 1}, {len(seg_d)}) end")
+        lines.append("if chosen ~= nil then")
+        lines.append("  local chunkFn = loadstring(chosen)")
+        lines.append("  if chunkFn ~= nil then")
+        lines.append("    local okRun = pcall(chunkFn)")
+        lines.append("    if not okRun then")
+        lines.append("      if getgenv and getgenv()._lv_report then pcall(getgenv()._lv_report, \"integrity\") end")
+        lines.append("      warn(\"please wait while your content is loading\")")
+        lines.append("      print(\"something unexpected happened please try later\")")
+        lines.append("    end")
+        lines.append("  else")
+        lines.append("    warn(\"please wait while your content is loading\")")
+        lines.append("    print(\"something unexpected happened please try later\")")
+        lines.append("  end")
+        lines.append("end")
+        lines.append("if not envOk then")
+        lines.append("  warn(\"please wait while your content is loading\")")
+        lines.append("  print(\"something unexpected happened please try later\")")
+        lines.append("end")
+        lines.append("if chosen == nil then")
+        lines.append("  warn(\"please wait while your content is loading\")")
+        lines.append("  print(\"something unexpected happened please try later\")")
+        lines.append("end")
+        out = "\n".join(lines) + "\n"
+        if "TOPSECRET" in out:
             continue
         return out
-    return obfuscate_cached(code)
+    return obfuscate_cached(code, seed_extra)
 
 
 _FAKE_CACHE = {}
 
 
-def fake_wrap_cached(code: str) -> str:
+def fake_wrap_cached(code: str, ttl: int = 0, seed_extra=None) -> str:
     try:
-        digest = hashlib.sha256(code.encode("utf-8", "ignore")).hexdigest()
+        digest = hashlib.sha256(code.encode("utf-8", "ignore")).hexdigest() + ":" + str(int(ttl)) + ":" + (seed_extra or "")
     except Exception:
-        return _fake_wrap(code)
+        return _fake_wrap(code, ttl, seed_extra)
     hit = _FAKE_CACHE.get(digest)
     if hit is not None:
         return hit
-    out = _fake_wrap(code)
+    out = _fake_wrap(code, ttl, seed_extra)
     if len(_FAKE_CACHE) > 64:
         _FAKE_CACHE.clear()
     _FAKE_CACHE[digest] = out
     return out
 
 
-def payload_response(record: dict, request: Request):
+def payload_response(record: dict, request: Request, seed_extra=None):
     script = find_script(record["slug"])[1]
     if script is None:
         return PlainTextResponse(kick_lua(MSG_NOT_WHITELISTED))
     record["activations"] = int(record.get("activations", 0)) + 1
-    return PlainTextResponse(fake_wrap_cached(script["code"]), headers={"Cache-Control": "no-store"})
+    return PlainTextResponse(fake_wrap_cached(script["code"], ttl=180, seed_extra=seed_extra if seed_extra is not None else record.get("hwid_hash")), headers={"Cache-Control": "no-store"})
 
 
 @app.get("/api/hwid", response_class=PlainTextResponse)
 def api_hwid(request: Request, key: str = "", hwid: str = ""):
-    if (key or "").strip().upper() in BLACKLIST:
+    now = now_ts()
+    _prune_state(now)
+    _k = (key or "").strip().upper()
+    _ip = _req_ip(request)
+    if _rate_hit("hk:" + _k, 30, 60, now) or _rate_hit("hi:" + _ip, 60, 60, now):
+        return PlainTextResponse(kick_lua("luavault: too many requests"))
+    if _k in BLACKLIST:
         return PlainTextResponse(kick_lua("luavault:owner blacklist you  u can’t access agin ask owner for rewhitelist you"))
     record = get_key_record(key)
     if record is not None and record.get("blacklisted"):
         return PlainTextResponse(kick_lua("luavault:owner blacklist you  u can’t access agin ask owner for rewhitelist you"))
     if record is None or key_expired(record) or not record.get("redeemed_by"):
         return PlainTextResponse(kick_lua(MSG_NOT_WHITELISTED))
+    _fkey = _k + "|" + _ip
+    _lock = _HWID_FAILS.get(_fkey)
+    if _lock and _lock[1] > now:
+        return PlainTextResponse(kick_lua("luavault: too many attempts, try again later"))
     hw = (hwid or "").strip()
     if not hw or hw == "UNKNOWN":
         return PlainTextResponse(kick_lua(MSG_NOT_WHITELISTED))
+    if record.get("hwid_hash") and not record.get("hwid"):
+        return PlainTextResponse(kick_lua(MSG_HWID_MISMATCH))
     bound = record.get("hwid")
     if bound is None:
         record["hwid"] = hw
-        return payload_response(record, request)
+        return payload_response(record, request, seed_extra=hw + "|" + _k)
     if bound == hw:
-        return payload_response(record, request)
+        _HWID_FAILS.pop(_fkey, None)
+        return payload_response(record, request, seed_extra=hw + "|" + _k)
+    _cnt, _until, _lvl = _HWID_FAILS.get(_fkey, (0, 0, 0))
+    _cnt += 1
+    if _cnt >= 5:
+        _HWID_FAILS[_fkey] = (0, now + min(60 * (4 ** min(_lvl, 2)), 600), min(_lvl + 1, 3))
+    else:
+        _HWID_FAILS[_fkey] = (_cnt, 0, _lvl)
     return PlainTextResponse(kick_lua(MSG_HWID_MISMATCH))
-
 
 def build_loader_lua(safe_key: str, base: str) -> str:
     lines = [
@@ -2661,6 +3056,9 @@ def build_loader_lua(safe_key: str, base: str) -> str:
         "end",
         f'local _url = "{base}/api/hwid?key=" .. _key .. "&hwid=" .. game.HttpService:UrlEncode(tostring(_hwid))',
         "local _res = game:HttpGet(_url)",
+        "pcall(function()",
+        "    if getgenv then getgenv()._lv_hwid = _hwid; getgenv()._lv_skey = _key end",
+        "end)",
         "local _fn = loadstring(_res)",
         "if _fn then _fn() end",
         "",
@@ -2669,37 +3067,83 @@ def build_loader_lua(safe_key: str, base: str) -> str:
 
 
 # ============================================================
-# بروتوكول auth آمن (v2): nonce + timestamp + توقيع HMAC-SHA256 على كل رد.
-# اللودر بيتحقق من التوقيع والـ nonce والوقت قبل أي loadstring.
+
+
 # ============================================================
-_NONCES = {}  # nonce -> expiry epoch seconds (anti-replay) — بالذاكرة: بيتصفّر مع الـ cold starts
+_NONCES = {}
+_AUTH_RATE = {}
+_HWID_FAILS = {}
+_ISSUED_NONCES = {}
+_BEACON_STRIKES = {}
 
 
-def _auth_sign(nonce, ts, hwid_hash, ok, msg, payload):
+def _rate_hit(bucket, limit, window, seconds_now):
+    count, reset_ts = _AUTH_RATE.get(bucket, (0, 0))
+    if reset_ts <= seconds_now:
+        count, reset_ts = 0, seconds_now + window
+    count += 1
+    _AUTH_RATE[bucket] = (count, reset_ts)
+    return count > limit
+
+
+def _prune_state(now):
+    if len(_AUTH_RATE) > 10000:
+        for _b in [b for b, v in _AUTH_RATE.items() if v[1] <= now]:
+            del _AUTH_RATE[_b]
+    if len(_HWID_FAILS) > 10000:
+        for _b in [b for b, v in _HWID_FAILS.items() if v[1] and v[1] <= now]:
+            del _HWID_FAILS[_b]
+    if len(_BEACON_STRIKES) > 10000:
+        for _b in [b for b, v in _BEACON_STRIKES.items() if not v or max(v) <= now - 600]:
+            del _BEACON_STRIKES[_b]
+
+
+def _req_ip(request: Request) -> str:
+    xff = request.headers.get("x-forwarded-for") or ""
+    if xff.strip():
+        return xff.split(",")[0].strip()
+    return request.client.host if request.client else ""
+
+
+def _key_secret(key):
+    return hmac.new(AUTH_HMAC_SECRET.encode("utf-8"), f"lsk|{key}".encode("utf-8"), hashlib.sha256).hexdigest()
+
+
+def _auth_sign(nonce, ts, hwid_hash, ok, msg, payload, sk="", key=""):
     payload_hash = hashlib.sha256(payload.encode("utf-8")).hexdigest()
-    canonical = f"v1|{nonce}|{ts}|{hwid_hash}|{'1' if ok else '0'}|{msg}|{payload_hash}"
-    return hmac.new(AUTH_HMAC_SECRET.encode("utf-8"), canonical.encode("utf-8"), hashlib.sha256).hexdigest()
+    sk_hash = hashlib.sha256(sk.encode("utf-8")).hexdigest()
+    canonical = f"v2|{nonce}|{ts}|{hwid_hash}|{'1' if ok else '0'}|{msg}|{payload_hash}|{sk_hash}"
+    _secret = _key_secret(key) if key else AUTH_HMAC_SECRET
+    return hmac.new(_secret.encode("utf-8"), canonical.encode("utf-8"), hashlib.sha256).hexdigest()
 
 
-def _auth_respond(nonce, hwid_hash, ok, msg, payload="", usage=0):
-    ts_now = now_ts()
-    sig = _auth_sign(nonce, ts_now, hwid_hash, ok, msg, payload)
-    # دايماً 200: HttpGet في Roblox بيرمي خطأ على 4xx — النتيجة الحقيقية جوه الـ JSON الموقّع
+def _sess_derive(key, nonce, ts, hwid_hash):
+    canonical = f"sess|{nonce}|{ts}|{key}|{hwid_hash}"
+    return hmac.new(_key_secret(key).encode("utf-8"), canonical.encode("utf-8"), hashlib.sha256).hexdigest()
+
+
+def _auth_respond(nonce, hwid_hash, ok, msg, payload="", usage=0, sk="", ts_override=None, key=""):
+    ts_now = ts_override if ts_override is not None else now_ts()
+    sig = _auth_sign(nonce, ts_now, hwid_hash, ok, msg, payload, sk, key)
+
     return JSONResponse(
         {"ok": ok, "msg": msg, "nonce": nonce, "ts": ts_now, "payload": payload, "usage": usage, "sig": sig},
         headers={"Cache-Control": "no-store"},
     )
 
 
-@app.get("/api/auth")
-def api_auth(key: str = "", hwid: str = "", nonce: str = "", ts: str = ""):
+def _auth_core(request, key, hwid, nonce, ts):
     now = now_ts()
-    hwid_hash = (hwid or "").strip().lower()
-    key = (key or "").strip().upper()
-    nonce = nonce or ""
+    _prune_state(now)
+    hwid_hash = str(hwid or "").strip().lower()
+    key = str(key or "").strip().upper()
+    nonce = str(nonce or "")
 
     def fail(msg):
-        return _auth_respond(nonce, hwid_hash, False, msg)
+        return _auth_respond(nonce, hwid_hash, False, msg, key=key)
+
+    if is_browser(request):
+        return fail("luavault: invalid request")
 
     if len(_NONCES) > 5000:
         for _n, _exp in list(_NONCES.items()):
@@ -2709,13 +3153,16 @@ def api_auth(key: str = "", hwid: str = "", nonce: str = "", ts: str = ""):
         ts_int = int(ts)
     except (TypeError, ValueError):
         return fail("luavault: invalid request")
-    # الـ hwid لازم يكون هاش SHA-256 hex (64 حرف) — اللودر بيبعت الهاش بس مش القيم الخام
-    if not key or len(hwid_hash) != 64 or any(c not in "0123456789abcdef" for c in hwid_hash) or not nonce or len(nonce) > 128:
+
+    if not key or len(hwid_hash) != 64 or any(c not in "0123456789abcdef" for c in hwid_hash) or len(nonce) < 8 or len(nonce) > 128:
         return fail("luavault: invalid request")
-    # نافذة الوقت: طلب أقدم من دقيقتين (أو من المستقبل البعيد) مرفوض
+
     if abs(now - ts_int) > 120:
         return fail("luavault: stale request")
-    # كل nonce يُستخدم مرة واحدة — وبيتسجل قبل فحص المفتاح عشان الـ replay يترفض دايماً
+    _ip = (request.headers.get("x-forwarded-for") or (request.client.host if request.client else "")).split(",")[0].strip()
+    if _rate_hit("k:" + key, 20, 60, now) or _rate_hit("i:" + _ip, 60, 60, now):
+        return fail("luavault: too many requests")
+
     if _NONCES.get(nonce, 0) > now:
         return fail("luavault: replay detected")
     _NONCES[nonce] = now + 300
@@ -2723,6 +3170,10 @@ def api_auth(key: str = "", hwid: str = "", nonce: str = "", ts: str = ""):
     record = KEYS_DB.get(key)
     if record is None:
         return fail("luavault: invalid key")
+    _fkey = key + "|" + _ip
+    _lock = _HWID_FAILS.get(_fkey)
+    if _lock and _lock[1] > now:
+        return fail("luavault: too many attempts, try again later")
     if record.get("blacklisted") or record["key"] in BLACKLIST:
         return fail("luavault:owner blacklist you  u can’t access agin ask owner for rewhitelist you")
     if key_expired(record):
@@ -2732,15 +3183,110 @@ def api_auth(key: str = "", hwid: str = "", nonce: str = "", ts: str = ""):
     script = find_script(record["slug"])[1]
     if script is None:
         return fail("luavault: invalid key")
-    # ربط الـ HWID بالهاش: أول جهاز بيتسجل، أي جهاز تاني مرفوض
+
     bound = record.get("hwid_hash")
     if not bound:
+        if record.get("hwid"):
+            return fail("luavault: HWID mismatch")
         record["hwid_hash"] = hwid_hash
     elif bound != hwid_hash:
+        _cnt, _until, _lvl = _HWID_FAILS.get(_fkey, (0, 0, 0))
+        _cnt += 1
+        if _cnt >= 5:
+            _HWID_FAILS[_fkey] = (0, now + min(60 * (4 ** min(_lvl, 2)), 600), min(_lvl + 1, 3))
+        else:
+            _HWID_FAILS[_fkey] = (_cnt, 0, _lvl)
         return fail("luavault: HWID mismatch")
     record["activations"] = int(record.get("activations", 0)) + 1
-    payload = fake_wrap_cached(script["code"])
-    return _auth_respond(nonce, hwid_hash, True, "ok", payload, record["activations"])
+    _HWID_FAILS.pop(_fkey, None)
+    _ISSUED_NONCES[nonce] = (key, hwid_hash, now + 600)
+    ts_resp = now_ts()
+    sk = _sess_derive(key, nonce, ts_resp, hwid_hash)
+    payload = fake_wrap_cached(script["code"], ttl=60, seed_extra=hwid_hash + "|" + sk)
+    return _auth_respond(nonce, hwid_hash, True, "ok", payload, record["activations"], sk, ts_resp, key=key)
+
+
+@app.get("/api/auth")
+def api_auth(request: Request, key: str = "", hwid: str = "", nonce: str = "", ts: str = ""):
+    return _auth_core(request, key, hwid, nonce, ts)
+
+
+@app.post("/api/auth")
+async def api_auth_post(request: Request):
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    if not isinstance(body, dict):
+        body = {}
+    return _auth_core(request, body.get("key", ""), body.get("hwid", ""), body.get("nonce", ""), body.get("ts", ""))
+
+
+def _beacon_core(request: Request, key, hwid, nonce, ts, reason, sig):
+    now = now_ts()
+    _prune_state(now)
+    key = str(key or "").strip().upper()
+    hwid_hash = str(hwid or "").strip().lower()
+    reason = str(reason or "").strip()
+    nonce = str(nonce or "")
+    sig = str(sig or "")
+
+    def _no():
+        return JSONResponse({"ok": False}, headers={"Cache-Control": "no-store"})
+
+    if is_browser(request) or reason not in ("env_sanity", "integrity", "session_missing"):
+        return _no()
+    try:
+        ts_int = int(ts)
+    except (TypeError, ValueError):
+        try:
+            ts_int = int(float(ts))
+        except (TypeError, ValueError):
+            return _no()
+    if abs(now - ts_int) > 120 or not key or len(hwid_hash) != 64 or not nonce:
+        return _no()
+    if len(_ISSUED_NONCES) > 5000:
+        for _n, _v in list(_ISSUED_NONCES.items()):
+            if _v[2] <= now:
+                del _ISSUED_NONCES[_n]
+    _issued = _ISSUED_NONCES.get(nonce)
+    if not _issued or _issued[0] != key or _issued[1] != hwid_hash or _issued[2] <= now:
+        return _no()
+    _expected = hmac.new(_key_secret(key).encode("utf-8"), f"beacon|{nonce}|{ts_int}|{key}|{hwid_hash}|{reason}".encode("utf-8"), hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(_expected, sig.strip().lower()):
+        return _no()
+    _ip = _req_ip(request)
+    if _rate_hit("bc:" + key, 10, 60, now) or _rate_hit("bci:" + _ip, 30, 60, now):
+        return _no()
+    del _ISSUED_NONCES[nonce]
+    _id = key + "|" + hwid_hash
+    _lst = [t for t in _BEACON_STRIKES.get(_id, []) if t > now - 600]
+    _lst.append(now)
+    _BEACON_STRIKES[_id] = _lst
+    _blacklisted = False
+    if len(_lst) >= 3:
+        _rec = KEYS_DB.get(key)
+        if _rec is not None:
+            _rec["blacklisted"] = True
+            BLACKLIST.add(key)
+            _blacklisted = True
+    return JSONResponse({"ok": True, "strikes": len(_lst), "blacklisted": _blacklisted}, headers={"Cache-Control": "no-store"})
+
+
+@app.get("/api/beacon")
+def api_beacon(request: Request, key: str = "", hwid: str = "", nonce: str = "", ts: str = "", reason: str = "", sig: str = ""):
+    return _beacon_core(request, key, hwid, nonce, ts, reason, sig)
+
+
+@app.post("/api/beacon")
+async def api_beacon_post(request: Request):
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    if not isinstance(body, dict):
+        body = {}
+    return _beacon_core(request, body.get("key", ""), body.get("hwid", ""), body.get("nonce", ""), body.get("ts", ""), body.get("reason", ""), body.get("sig", ""))
 
 
 @app.get("/loader", response_class=PlainTextResponse)
@@ -2748,6 +3294,8 @@ def loader_stub(request: Request, key: str = ""):
     denied = deny_browser(request)
     if denied is not None:
         return denied
+    if _rate_hit("l:" + _req_ip(request), 60, 60, now_ts()):
+        return PlainTextResponse(kick_lua("luavault: too many requests"), headers={"Cache-Control": "no-store"})
     safe_key = (key or "").strip().upper().replace('"', "").replace("\n", "").replace("\r", "")
     return PlainTextResponse(
         build_loader_lua(safe_key, base_url(request)),
@@ -2755,17 +3303,17 @@ def loader_stub(request: Request, key: str = ""):
     )
 
 
-# قالب اللودر الآمن (v2) — بيتحقق من توقيع HMAC قبل loadstring، وبيتبني لكل مفتاح من /files/v1/loaders
+
 _SECURE_LOADER_TEMPLATE = r'''
--- luavault secure loader (v2)
--- بروتوكول auth آمن: HWID مجمّع بـ SHA-256 + nonce + timestamp + توقيع HMAC على الرد قبل أي loadstring.
--- ملحوظة أمنية: التمويه (obfuscation) اللي تحت بيخفي النصوص عن العين بس، مش حماية حقيقية — الحماية الحقيقية في السيرفر.
+-- luavalut-protect v1.1
+
+
 
 -- ============================================================
--- SHA-256 نقي بـ Luau (من غير أي اعتماد على Executor)
--- ليه نقي؟ لأن executors كتير معندهاش مكتبة crypt، وbit32 موجودة في كل بيئات Roblox.
--- بنطبّع كل ناتج bitwise بـ % 4294967296 عشان النتائج تفضل unsigned 32-bit
--- سواء bit32 رجّعت signed أو unsigned حسب البيئة.
+
+
+
+
 -- ============================================================
 local _SHA_K = {
 	0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
@@ -2866,7 +3414,7 @@ local function _sha256_hex(msg)
 	return _hex(_sha256_raw(msg))
 end
 
--- HMAC-SHA256 (RFC 2104) — ده اللي بيوقّع بيه السيرفر الرد، واللودر بيتحقق منه قبل التنفيذ.
+
 local function _hmac_sha256_hex(key, msg)
 	if #key > 64 then
 		key = _sha256_raw(key)
@@ -2881,7 +3429,7 @@ local function _hmac_sha256_hex(key, msg)
 	return _sha256_hex(table.concat(opad) .. _sha256_raw(table.concat(ipad) .. msg))
 end
 
--- مقارنة ثابتة الوقت (constant-time) عشان ما تسرّبش معلومات عن التوقيع الصح بتسريب التوقيت.
+
 local function _eq_const(a, b)
 	if type(a) ~= "string" or type(b) ~= "string" or #a ~= #b then
 		return false
@@ -2894,34 +3442,56 @@ local function _eq_const(a, b)
 end
 
 -- ============================================================
--- فك تمويه المفتاح والسيكريت (Obfuscation فقط — مش تشفير!)
--- أي حد معاه الملف ده يقدر يفكهم في ثواني. قيمتهم إن النصوص ما تظهرش
--- لما حد يفتح اللودر بسرعة، لكن الأمان الحقيقي = تحقق السيرفر من المفتاح والـ HWID.
+
+
+
 -- ============================================================
 local _KB = {__KB_BYTES__}
 local _SB = {__SB_BYTES__}
 
+local function _m32(a, b)
+	local al = a % 65536
+	local ah = (a - al) / 65536
+	local bl = b % 65536
+	local bh = (b - bl) / 65536
+	return (al * bl + (((al * bh + ah * bl) % 65536) * 65536)) % 4294967296
+end
+
+local function _s32g(x)
+	x = (x + 2654435769) % 4294967296
+	x = bit32.bxor(x, math.floor(x / 65536)) % 4294967296
+	x = _m32(x, 2246822507) % 4294967296
+	x = bit32.bxor(x, math.floor(x / 8192)) % 4294967296
+	x = _m32(x, 3266489909) % 4294967296
+	x = bit32.bxor(x, math.floor(x / 65536)) % 4294967296
+	return x
+end
+
 local function _decode_obf(bytes, a, b)
 	local parts = {}
+	local st = bit32.bxor(bit32.bxor((a * 2654435761) % 4294967296, (b * 974711) % 4294967296), 2166136261) % 4294967296
+	if st == 0 then st = 2654435769 end
 	for i = 1, #bytes do
-		parts[i] = string.char(bit32.bxor(bytes[i], (i * a + b) % 256))
+		st = _s32g(st)
+		parts[i] = string.char(bit32.bxor(bytes[i], math.floor(st / 16777216)))
 	end
 	return table.concat(parts)
 end
 
-local _ACT_KEY = _decode_obf(_KB, 97, 53)   -- مفتاح التفعيل (LV-...)
-local _SECRET = _decode_obf(_SB, 57, 191)   -- سيكريت التحقق من توقيع السيرفر (لازم يطابق AUTH_HMAC_SECRET عند السيرفر)
+local _ACT_KEY = _decode_obf(_KB, __KAA__, __KBB__)
+local _SECRET = _decode_obf(_SB, __SBA__, __SBB__)
 _KB = nil
 _SB = nil
 
 -- ============================================================
--- HWID أقوى: بنجمع مصدرين مستقلين (gethwid من الإكزيكيوتر + ClientId من Roblox)
--- وبنهشهم SHA-256 ونبعت الهاش بس — السيرفر ما بيشوفش القيم الخام أبداً.
--- ملحوظة: في الإكزيكيوتر أي قيمة client-side ممكن تتزوّر بالـ hook، فده بيربط المفتاح بالجهاز ضد المشاركة العادية بس.
+
+
+
 -- ============================================================
 local function _raw_hwid_parts()
 	local a = ""
 	local b = ""
+	local c = "0"
 	pcall(function()
 		if gethwid then
 			a = tostring(gethwid())
@@ -2933,11 +3503,17 @@ local function _raw_hwid_parts()
 			b = tostring(svc:GetClientId())
 		end
 	end)
-	return a, b
+	pcall(function()
+		local plr = game:GetService("Players").LocalPlayer
+		if plr and plr.UserId then
+			c = tostring(plr.UserId)
+		end
+	end)
+	return a, b, c
 end
 
 -- ============================================================
--- سير التدفق الرئيسي — كل خطوة خطر عليها pcall، وأي فشل = كيك برسالة واضحة.
+
 -- ============================================================
 local _Players = nil
 pcall(function()
@@ -2954,7 +3530,7 @@ local function _kick(msg)
 end
 
 local function _main()
-	-- 1) خدمة HttpService لازمة للـ JSON والـ nonce والـ URL encoding.
+
 	local HttpService = nil
 	pcall(function()
 		HttpService = game:GetService("HttpService")
@@ -2964,17 +3540,18 @@ local function _main()
 		return
 	end
 
-	-- 2) استخراج الـ HWID وتهشيره. من غير أي مصدر HWID بنرفض من الأول.
-	local rawA, rawB = _raw_hwid_parts()
+
+	local rawA, rawB, rawC = _raw_hwid_parts()
 	if rawA == "" and rawB == "" then
 		_kick("luavault: no hwid available")
 		return
 	end
-	local _hwid = _sha256_hex("lv-hwid-v1|" .. rawA .. "|" .. rawB)
+	local _hwid = _sha256_hex("lv-hwid-v2|" .. rawA .. "|" .. rawB .. "|" .. rawC)
 	rawA = nil
 	rawB = nil
+	rawC = nil
 
-	-- 3) nonce عشوائي + timestamp: السيرفر بيرفض أي طلب قديم أو مكرر (anti-replay).
+
 	local _nonce = ""
 	pcall(function()
 		_nonce = tostring(HttpService:GenerateGUID(false))
@@ -2984,24 +3561,33 @@ local function _main()
 	end
 	local _ts = os.time()
 
-	-- 4) بناء رابط الطلب. بنبعت الهاش مش الـ HWID الخام، والمفتاح بعد فك تمويهه.
-	local _url = "https://luavalut-auth.vercel.app/api/auth"
-		.. "?key=" .. HttpService:UrlEncode(_ACT_KEY)
-		.. "&hwid=" .. HttpService:UrlEncode(_hwid)
-		.. "&nonce=" .. HttpService:UrlEncode(_nonce)
-		.. "&ts=" .. tostring(_ts)
 
-	-- 5) طلب الشبكة: أي فشل اتصال = كيك، ممنوع نكمل من غير رد سيرفر.
 	local _text = nil
-	local _netOk = pcall(function()
-		_text = game:HttpGet(_url)
+	local _netOk = false
+	pcall(function()
+		local _body = HttpService:JSONEncode({ key = _ACT_KEY, hwid = _hwid, nonce = _nonce, ts = _ts })
+		local _resp2 = HttpService:RequestAsync({ Url = "https://luavalut-auth.vercel.app/api/auth", Method = "POST", Headers = {["Content-Type"] = "application/json"}, Body = _body })
+		if _resp2 and type(_resp2.Body) == "string" and _resp2.Body ~= "" then
+			_text = _resp2.Body
+			_netOk = true
+		end
 	end)
+	if not _netOk then
+		local _url = "https://luavalut-auth.vercel.app/api/auth"
+			.. "?key=" .. HttpService:UrlEncode(_ACT_KEY)
+			.. "&hwid=" .. HttpService:UrlEncode(_hwid)
+			.. "&nonce=" .. HttpService:UrlEncode(_nonce)
+			.. "&ts=" .. tostring(_ts)
+		_netOk = pcall(function()
+			_text = game:HttpGet(_url)
+		end)
+	end
 	if not _netOk or type(_text) ~= "string" or _text == "" then
 		_kick("luavault: connection error, rejoin")
 		return
 	end
 
-	-- 6) فك JSON: بنتحقق من الأنواع بدقة قبل ما نثق في أي حقل.
+
 	local _resp = nil
 	local _jsonOk = pcall(function()
 		_resp = HttpService:JSONDecode(_text)
@@ -3017,64 +3603,104 @@ local function _main()
 		return
 	end
 
-	-- 7) anti-replay من ناحية الرد: الـ nonce لازم يطابق اللي بعناه، والوقت لازم يكون قريب.
+
 	if _resp.nonce ~= _nonce then
 		_kick("luavault: replay detected")
 		return
 	end
-	if math.abs(os.time() - _resp.ts) > 180 then
+	if math.abs(os.time() - _resp.ts) > 120 then
 		_kick("luavault: response expired, rejoin")
 		return
 	end
 
-	-- 8) التحقق من توقيع HMAC قبل أي تنفيذ: أي تلاعب في الرد أثناء النقل بيكشفه هنا.
-	-- الصيغة الكنسيّة (canonical) لازم تطابق السيرفر بالحرف:
-	-- v1|nonce|ts|hwid|ok(1/0)|msg|sha256(payload)
-	local _canonical = "v1|" .. _resp.nonce .. "|" .. tostring(_resp.ts) .. "|" .. _hwid
-		.. "|" .. (_resp.ok and "1" or "0") .. "|" .. _resp.msg .. "|" .. _sha256_hex(_resp.payload)
+
+
+	-- v2|nonce|ts|hwid|ok(1/0)|msg|sha256(payload)|sha256(sk)
+	local _sk = _hmac_sha256_hex(_SECRET, "sess|" .. _nonce .. "|" .. tostring(_resp.ts) .. "|" .. _ACT_KEY .. "|" .. _hwid)
+	local _canonical = "v2|" .. _resp.nonce .. "|" .. tostring(_resp.ts) .. "|" .. _hwid
+		.. "|" .. (_resp.ok and "1" or "0") .. "|" .. _resp.msg .. "|" .. _sha256_hex(_resp.payload) .. "|" .. _sha256_hex(_sk)
 	local _expected = _hmac_sha256_hex(_SECRET, _canonical)
 	if not _eq_const(_expected, _resp.sig) then
 		_kick("luavault: integrity check failed")
 		return
 	end
 
-	-- 9) الرد موقّع وسليم. لو السيرفر رافض (مفتاح/هوية/انتهاء) بنعرض رسالته زي ما هي.
+
 	if not _resp.ok then
 		_kick(_resp.msg)
 		return
 	end
+	if #_sk < 32 then
+		_kick("luavault: bad server response")
+		return
+	end
 
-	-- 10) التنفيذ: بنحوّل النص لدلّة (chunk) الأول ونتحقق، وبعدين ننفذ.
-	-- ملحوظة: ما حطّيناهوش جوه pcall هنا عشان السكربت يقدر يستخدم yield/task.wait براحته.
+
+
+	local _beacon = function(reason)
+		local _bts = os.time()
+		local _bsig = _hmac_sha256_hex(_SECRET, "beacon|" .. _nonce .. "|" .. tostring(_bts) .. "|" .. _ACT_KEY .. "|" .. _hwid .. "|" .. reason)
+		local _sent = false
+		pcall(function()
+			local _body = HttpService:JSONEncode({key = _ACT_KEY, hwid = _hwid, nonce = _nonce, ts = _bts, reason = reason, sig = _bsig})
+			HttpService:RequestAsync({Url = "https://luavalut-auth.vercel.app/api/beacon", Method = "POST", Headers = {["Content-Type"] = "application/json"}, Body = _body})
+			_sent = true
+		end)
+		if not _sent then
+			local _burl = "https://luavalut-auth.vercel.app/api/beacon?key=" .. HttpService:UrlEncode(_ACT_KEY) .. "&hwid=" .. HttpService:UrlEncode(_hwid) .. "&nonce=" .. HttpService:UrlEncode(_nonce) .. "&ts=" .. tostring(_bts) .. "&reason=" .. HttpService:UrlEncode(reason) .. "&sig=" .. _bsig
+			pcall(function() game:HttpGet(_burl) end)
+		end
+	end
 	if type(loadstring) ~= "function" then
 		_kick("luavault: loadstring unavailable")
 		return
 	end
+	pcall(function()
+		if getgenv then
+			getgenv()._lv_hwid = _hwid; getgenv()._lv_skey = _sk; getgenv()._lv_report = _beacon
+		end
+	end)
 	local _fn = loadstring(_resp.payload)
 	if not _fn then
 		_kick("luavault: bad payload")
 		return
 	end
-	_fn()
+	local _runOk, _runErr = pcall(_fn)
+	if not _runOk then
+		local _es = tostring(_runErr)
+		if string.find(_es, "integrity", 1, true) or string.find(_es, "bad instruction", 1, true) then
+			pcall(function() _beacon("integrity") end)
+		end
+		_kick("luavault: auth error")
+		return
+	end
 end
 
 local _mainOk = pcall(_main)
 if not _mainOk then
 	_kick("luavault: auth error")
-end
-'''
+end'''
 
 
 def _obf_bytes(s, a, b):
-    return ",".join(str(byte ^ (((i + 1) * a + b) % 256)) for i, byte in enumerate(s.encode("utf-8")))
+    st = ((a * 2654435761) ^ (b * 974711) ^ 2166136261) & 0xFFFFFFFF
+    if st == 0:
+        st = 2654435769
+    out = []
+    for byte in s.encode("utf-8"):
+        st = _xs32_step(st)
+        out.append(str(byte ^ ((st >> 24) & 0xFF)))
+    return ",".join(out)
 
 
 @app.get("/files/v1/loaders/{key}", response_class=PlainTextResponse)
 def loader_file(request: Request, key: str, t: str = "", e: str = ""):
-    """رابط اللودر بصيغة: /files/v1/loaders/KEY.lua?t=TOKEN&e=EXPIRY — التوكن HMAC من الـ API_KEY."""
+    """luavault."""
     denied = deny_browser(request)
     if denied is not None:
         return denied
+    if _rate_hit("f:" + _req_ip(request), 60, 60, now_ts()):
+        return PlainTextResponse(kick_lua("luavault: too many requests"), headers={"Cache-Control": "no-store"})
     safe_key = (key or "").strip().upper()
     if safe_key.endswith(".LUA"):
         safe_key = safe_key[:-4]
@@ -3084,18 +3710,20 @@ def loader_file(request: Request, key: str, t: str = "", e: str = ""):
             exp = int(e)
         except (TypeError, ValueError):
             exp = 0
-        if exp and exp < now_ts():
+        if not exp:
+            return PlainTextResponse(kick_lua("Invalid token"), headers={"Cache-Control": "no-store"})
+        if exp < now_ts():
             return PlainTextResponse(kick_lua("Expired"), headers={"Cache-Control": "no-store"})
-        if t and exp:
-            if not hmac.compare_digest(t.strip().lower(), loader_token(safe_key, exp)):
-                return PlainTextResponse(kick_lua("Invalid token"), headers={"Cache-Control": "no-store"})
-    # اللي بيروح لليوزر: stub صغير بس (url / keychain / script) —
-    # وهو بينده المرحلة التانية المخفية /internal/secure/{key}
+        if not hmac.compare_digest((t or "").strip().lower(), loader_token(safe_key, exp)):
+            return PlainTextResponse(kick_lua("Invalid token"), headers={"Cache-Control": "no-store"})
+
+
     _base = base_url(request)
+    _enc_key = "".join(_FAKE_ALPH[by // 32] + _FAKE_ALPH[by % 32] for by in safe_key.encode("utf-8"))
     _stub = (
         "-- luavault auth\n"
         f'local url = "{_base}"\n'
-        f'local keychain = "{safe_key}"\n'
+        f'local keychain = "{_enc_key}"\n'
         'local script = loadstring(game:HttpGet(url .. "/internal/secure/" .. keychain))\n'
         "script()\n"
     )
@@ -3104,24 +3732,45 @@ def loader_file(request: Request, key: str, t: str = "", e: str = ""):
 
 @app.get("/internal/secure/{key}", response_class=PlainTextResponse)
 def secure_loader_file(request: Request, key: str):
-    """المرحلة التانية المخفية: الـ Secure Loader الحقيقي (v2) ملفوف Fake Loader حروف بس."""
+    """luavault."""
     denied = deny_browser(request)
     if denied is not None:
         return denied
-    safe_key = (key or "").strip().upper()
-    if safe_key.endswith(".LUA"):
-        safe_key = safe_key[:-4]
-    safe_key = safe_key.replace('"', "").replace("\n", "").replace("\r", "")
+    if _rate_hit("s:" + _req_ip(request), 30, 60, now_ts()):
+        return PlainTextResponse(kick_lua("luavault: too many requests"), headers={"Cache-Control": "no-store"})
+    _raw = (key or "").strip()
+    if _raw.lower().endswith(".lua"):
+        _raw = _raw[:-4]
+    safe_key = _raw.upper().replace('"', "").replace("\n", "").replace("\r", "")
     record = KEYS_DB.get(safe_key)
     if record is None:
+        try:
+            _pairs = [_raw[i:i + 2] for i in range(0, len(_raw) - 1, 2)]
+            _decoded = bytes(
+                _FAKE_ALPH.index(p[0]) * 32 + _FAKE_ALPH.index(p[1]) for p in _pairs
+            ).decode("utf-8", "ignore").upper()
+        except Exception:
+            _decoded = ""
+        if _decoded and _decoded in KEYS_DB:
+            safe_key = _decoded
+            record = KEYS_DB[_decoded]
+    if record is None or not record.get("redeemed_by"):
         return PlainTextResponse(kick_lua("luavault: invalid key"), headers={"Cache-Control": "no-store"})
     if record.get("blacklisted") or safe_key in BLACKLIST:
         return PlainTextResponse(kick_lua("luavault:owner blacklist you  u can’t access agin ask owner for rewhitelist you"), headers={"Cache-Control": "no-store"})
     if key_expired(record):
         return PlainTextResponse(kick_lua("Expired"), headers={"Cache-Control": "no-store"})
+    _kaa = _secrets.randbelow(255) + 1
+    _kbb = _secrets.randbelow(255) + 1
+    _sba = _secrets.randbelow(255) + 1
+    _sbb = _secrets.randbelow(255) + 1
     _lua = (
         _SECURE_LOADER_TEMPLATE
-        .replace("__KB_BYTES__", _obf_bytes(safe_key, 97, 53))
-        .replace("__SB_BYTES__", _obf_bytes(AUTH_HMAC_SECRET, 57, 191))
+        .replace("__KB_BYTES__", _obf_bytes(safe_key, _kaa, _kbb))
+        .replace("__SB_BYTES__", _obf_bytes(_key_secret(safe_key), _sba, _sbb))
+        .replace("__KAA__", str(_kaa))
+        .replace("__KBB__", str(_kbb))
+        .replace("__SBA__", str(_sba))
+        .replace("__SBB__", str(_sbb))
     )
-    return PlainTextResponse(fake_wrap_cached(_lua), headers={"Cache-Control": "no-store"})
+    return PlainTextResponse(fake_wrap_cached(_lua, ttl=300), headers={"Cache-Control": "no-store"})
