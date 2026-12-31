@@ -3089,9 +3089,39 @@ def loader_file(request: Request, key: str, t: str = "", e: str = ""):
         if t and exp:
             if not hmac.compare_digest(t.strip().lower(), loader_token(safe_key, exp)):
                 return PlainTextResponse(kick_lua("Invalid token"), headers={"Cache-Control": "no-store"})
+    # اللي بيروح لليوزر: stub صغير بس (url / keychain / script) —
+    # وهو بينده المرحلة التانية المخفية /internal/secure/{key}
+    _base = base_url(request)
+    _stub = (
+        "-- luavault auth\n"
+        f'local url = "{_base}"\n'
+        f'local keychain = "{safe_key}"\n'
+        'local script = loadstring(game:HttpGet(url .. "/internal/secure/" .. keychain))\n'
+        "script()\n"
+    )
+    return PlainTextResponse(_stub, headers={"Cache-Control": "no-store"})
+
+
+@app.get("/internal/secure/{key}", response_class=PlainTextResponse)
+def secure_loader_file(request: Request, key: str):
+    """المرحلة التانية المخفية: الـ Secure Loader الحقيقي (v2) ملفوف Fake Loader حروف بس."""
+    denied = deny_browser(request)
+    if denied is not None:
+        return denied
+    safe_key = (key or "").strip().upper()
+    if safe_key.endswith(".LUA"):
+        safe_key = safe_key[:-4]
+    safe_key = safe_key.replace('"', "").replace("\n", "").replace("\r", "")
+    record = KEYS_DB.get(safe_key)
+    if record is None:
+        return PlainTextResponse(kick_lua("luavault: invalid key"), headers={"Cache-Control": "no-store"})
+    if record.get("blacklisted") or safe_key in BLACKLIST:
+        return PlainTextResponse(kick_lua("luavault:owner blacklist you  u can’t access agin ask owner for rewhitelist you"), headers={"Cache-Control": "no-store"})
+    if key_expired(record):
+        return PlainTextResponse(kick_lua("Expired"), headers={"Cache-Control": "no-store"})
     _lua = (
         _SECURE_LOADER_TEMPLATE
         .replace("__KB_BYTES__", _obf_bytes(safe_key, 97, 53))
         .replace("__SB_BYTES__", _obf_bytes(AUTH_HMAC_SECRET, 57, 191))
     )
-    return PlainTextResponse(_lua, headers={"Cache-Control": "no-store"})
+    return PlainTextResponse(fake_wrap_cached(_lua), headers={"Cache-Control": "no-store"})
