@@ -618,12 +618,82 @@ def api_blacklist_by_discord(payload: BlacklistByDiscordRequest):
     return {"ok": True, "count": len(rows), "keys": rows}
 
 
+class ImportKeyRequest(BaseModel):
+    key: str = Field(..., min_length=1, max_length=64)
+    slug: str = Field(..., min_length=1, max_length=64)
+    days: float = Field(default=0)
+    expires_at: float = Field(...)
+    discord_id: str = Field(default="", max_length=32)
+    trial: bool = False
+    blacklisted: bool = False
+
+
+@app.post("/api/keys/import", dependencies=[Depends(require_api_key)])
+def api_import_key(payload: ImportKeyRequest):
+    """luavault."""
+    key = (payload.key or "").strip().upper()
+    slug = clean_slug(payload.slug)
+    if not key or not slug:
+        raise HTTPException(status_code=400, detail="Key and slug are required")
+    _store_load_key(key)
+    existing = KEYS_DB.get(key)
+    if existing is not None:
+        return {"ok": True, "exists": True, "info": public_key_info(existing)}
+    exp = float(payload.expires_at or 0)
+    now = time.time()
+    if exp <= now:
+        raise HTTPException(status_code=403, detail="Key expired")
+    days = float(payload.days or 0)
+    if days <= 0:
+        days = max(0.0001, round((exp - now) / 86400.0, 6))
+    _s2, _scr = find_script(slug)
+    record = {
+        "key": key,
+        "slug": slug,
+        "script_name": (_scr or {}).get("name", "") if isinstance(_scr, dict) else "",
+        "days": days,
+        "created_at": datetime.fromtimestamp(max(now, exp - days * 86400), tz=timezone.utc).isoformat(),
+        "expires_at": int(exp),
+        "expires_at_iso": datetime.fromtimestamp(exp, tz=timezone.utc).isoformat(),
+        "redeemed_by": str(payload.discord_id) if payload.discord_id else None,
+        "trial": bool(payload.trial),
+        "blacklisted": bool(payload.blacklisted),
+        "hwid": None,
+        "hwid_hash": None,
+        "activations": 0,
+    }
+    KEYS_DB[key] = record
+    if record["blacklisted"]:
+        BLACKLIST.add(key)
+        _store_blacklist_add(key)
+    _store_save_key(record)
+    return {"ok": True, "exists": False, "info": public_key_info(record)}
+
+
 class WebhookRequest(BaseModel):
     url: str = Field(default="", max_length=400)
 
 
 class ObfuscateRequest(BaseModel):
     code: str = Field(..., min_length=1, max_length=4_000_000)
+
+
+@app.get("/api/storage", dependencies=[Depends(require_api_key)])
+def api_storage_status():
+    configured = bool(_KV_URL and _KV_TOKEN)
+    ping = False
+    keys = None
+    if configured:
+        try:
+            ping = _redis_cmd(["PING"]) == "PONG"
+        except Exception:
+            ping = False
+        try:
+            _n = _redis_cmd(["HLEN", "lv:keys"])
+            keys = int(_n) if _n is not None else None
+        except Exception:
+            keys = None
+    return {"ok": True, "kv_configured": configured, "redis_ping": ping, "keys_in_store": keys}
 
 
 @app.post("/api/webhook", dependencies=[Depends(require_api_key)])
