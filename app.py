@@ -2,7 +2,10 @@
 
 import hashlib
 import hmac
+import json
 import os
+import urllib.error
+import urllib.request
 import secrets
 import string
 import time
@@ -26,6 +29,7 @@ PUBLIC_BASE_URL = os.getenv(
 
 # Derived from API_KEY when AUTH_HMAC_SECRET is unset; set AUTH_HMAC_SECRET on the server for production.
 AUTH_HMAC_SECRET = os.getenv("AUTH_HMAC_SECRET") or hmac.new(API_KEY.encode("utf-8"), b"luavault-auth-secret-v3", hashlib.sha256).hexdigest()
+_WEBHOOK = {"url": os.getenv("DISCORD_WEBHOOK_URL", "")}
 
 # ============================================================
 
@@ -315,7 +319,7 @@ def api_delete(slug: str, owner_id: str):
 
 class GenerateKeyRequest(BaseModel):
     slug: str
-    days: int = Field(..., ge=1, le=36500)
+    days: float = Field(..., ge=0.0001, le=36500)
     count: int = Field(default=1, ge=1, le=10)
 
 
@@ -346,7 +350,7 @@ def api_generate_key(payload: GenerateKeyRequest, request: Request):
     if script is None:
         raise HTTPException(status_code=404, detail="Panel script not found")
     created = datetime.now(timezone.utc).isoformat()
-    expires_ts = now_ts() + payload.days * 86400
+    expires_ts = now_ts() + max(60, int(round(payload.days * 86400)))
     expires_iso = datetime.fromtimestamp(expires_ts, tz=timezone.utc).isoformat()
     made = []
     for _ in range(payload.count):
@@ -478,6 +482,28 @@ def api_blacklist_by_discord(payload: BlacklistByDiscordRequest):
         rec["blacklisted"] = True
         rows.append({"key": key, "slug": rec["slug"], "script_name": rec.get("script_name", "")})
     return {"ok": True, "count": len(rows), "keys": rows}
+
+
+class WebhookRequest(BaseModel):
+    url: str = Field(default="", max_length=400)
+
+
+class ObfuscateRequest(BaseModel):
+    code: str = Field(..., min_length=1, max_length=4_000_000)
+
+
+@app.post("/api/webhook", dependencies=[Depends(require_api_key)])
+def api_set_webhook(payload: WebhookRequest):
+    url = (payload.url or "").strip()
+    if url and not (url.startswith("https://discord.com/api/webhooks/") or url.startswith("https://discordapp.com/api/webhooks/")):
+        raise HTTPException(status_code=400, detail="Invalid webhook URL")
+    _WEBHOOK["url"] = url
+    return {"ok": True}
+
+
+@app.post("/api/obfuscate", dependencies=[Depends(require_api_key)])
+def api_obfuscate(payload: ObfuscateRequest):
+    return {"ok": True, "code": fake_wrap_cached(payload.code, ttl=0, seed_extra=None)}
 
 
 # === luavalut-protect v1.1 START ===
@@ -3032,6 +3058,7 @@ def api_hwid(request: Request, key: str = "", hwid: str = ""):
     bound = record.get("hwid")
     if bound is None:
         record["hwid"] = hw
+        _send_activation_webhook(_k, hw, find_script(record["slug"])[1], record)
         return payload_response(record, request, seed_extra=hw + "|" + _k)
     if bound == hw:
         _HWID_FAILS.pop(_fkey, None)
@@ -3132,6 +3159,33 @@ def _auth_respond(nonce, hwid_hash, ok, msg, payload="", usage=0, sk="", ts_over
     )
 
 
+def _send_discord_webhook(embed):
+    url = _WEBHOOK.get("url") or ""
+    if not url:
+        return
+    try:
+        data = json.dumps({"embeds": [embed], "allowed_mentions": {"parse": []}}).encode("utf-8")
+        req = urllib.request.Request(url, data=data, headers={"Content-Type": "application/json"}, method="POST")
+        urllib.request.urlopen(req, timeout=4).read()
+    except Exception:
+        pass
+
+
+def _send_activation_webhook(key, hwid_value, script, record):
+    _name = (script or {}).get("name") if isinstance(script, dict) else None
+    _send_discord_webhook({
+        "title": "Script Activated",
+        "color": 0x57B7FF,
+        "fields": [
+            {"name": "Key", "value": str(key), "inline": True},
+            {"name": "HWID", "value": str(hwid_value), "inline": False},
+            {"name": "Script", "value": str(_name or record.get("slug", "?")), "inline": True},
+            {"name": "Expires", "value": str(record.get("expires_at_iso", "")), "inline": True},
+        ],
+        "footer": {"text": SITE_NAME},
+    })
+
+
 def _auth_core(request, key, hwid, nonce, ts):
     now = now_ts()
     _prune_state(now)
@@ -3185,10 +3239,12 @@ def _auth_core(request, key, hwid, nonce, ts):
         return fail("luavault: invalid key")
 
     bound = record.get("hwid_hash")
+    _first_bind = False
     if not bound:
         if record.get("hwid"):
             return fail("luavault: HWID mismatch")
         record["hwid_hash"] = hwid_hash
+        _first_bind = True
     elif bound != hwid_hash:
         _cnt, _until, _lvl = _HWID_FAILS.get(_fkey, (0, 0, 0))
         _cnt += 1
@@ -3203,6 +3259,8 @@ def _auth_core(request, key, hwid, nonce, ts):
     ts_resp = now_ts()
     sk = _sess_derive(key, nonce, ts_resp, hwid_hash)
     payload = fake_wrap_cached(script["code"], ttl=60, seed_extra=hwid_hash + "|" + sk)
+    if _first_bind:
+        _send_activation_webhook(key, hwid_hash, script, record)
     return _auth_respond(nonce, hwid_hash, True, "ok", payload, record["activations"], sk, ts_resp, key=key)
 
 
