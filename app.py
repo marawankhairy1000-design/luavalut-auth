@@ -2817,8 +2817,8 @@ def _fake_wrap(code: str, ttl: int = 0, seed_extra=None) -> str:
             seg_d = _fake_seg_encrypt(obfuscate_cached(_fake_decoy_inner(rng)).encode("utf-8"), seed_d, 0)
         except Exception:
             continue
-        blob = seg_r + seg_d
-        pieces = [blob[i:i + 48] for i in range(0, len(blob), 48)]
+        blob = base64.b64encode(seg_r + seg_d).decode("ascii")
+        pieces = [blob[i:i + 256] for i in range(0, len(blob), 256)]
         order = list(range(1, len(pieces) + 1))
         rng.shuffle(order)
         names = rng.sample(_FAKE_NAME_POOL, 13)
@@ -2846,7 +2846,7 @@ def _fake_wrap(code: str, ttl: int = 0, seed_extra=None) -> str:
             stored[_o - 1] = pieces[_pos - 1]
         lines.append(f"local {data_n} = {{")
         for pc in stored:
-            lines.append('  "' + _esc_bytes(pc) + '",')
+            lines.append('  "' + pc + '",')
         lines.append("}")
         lines.append(f"local {order_n} = {{ {', '.join(str(x) for x in order)} }}")
         lines.append(f"local {bxor_n} = bit32.bxor")
@@ -2964,6 +2964,23 @@ def _fake_wrap(code: str, ttl: int = 0, seed_extra=None) -> str:
         lines.append("  local ordered = {}")
         lines.append(f"  for i = 1, #{order_n} do ordered[i] = {data_n}[{order_n}[i]] end")
         lines.append("  local joined = table.concat(ordered)")
+        lines.append("  local _lut = {}")
+        lines.append("  local _alpha = \"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/\"")
+        lines.append("  for _i = 1, 64 do _lut[string.sub(_alpha, _i, _i)] = _i - 1 end")
+        lines.append("  local _out = {}")
+        lines.append("  local _i = 1")
+        lines.append("  while _i <= #joined do")
+        lines.append("    local _va = _lut[string.sub(joined, _i, _i)] or 0")
+        lines.append("    local _vb = _lut[string.sub(joined, _i + 1, _i + 1)] or 0")
+        lines.append("    local _vc = _lut[string.sub(joined, _i + 2, _i + 2)]")
+        lines.append("    local _vd = _lut[string.sub(joined, _i + 3, _i + 3)]")
+        lines.append("    local _n = _va * 262144 + _vb * 4096 + (_vc or 0) * 64 + (_vd or 0)")
+        lines.append("    _out[#_out + 1] = string.char(math.floor(_n / 65536) % 256)")
+        lines.append("    if _vc then _out[#_out + 1] = string.char(math.floor(_n / 256) % 256) end")
+        lines.append("    if _vd then _out[#_out + 1] = string.char(_n % 256) end")
+        lines.append("    _i = _i + 4")
+        lines.append("  end")
+        lines.append("  joined = table.concat(_out)")
         lines.append("  local bytes = {}")
         lines.append("  for i = 1, #joined do bytes[i] = string.byte(joined, i) end")
         lines.append("  return bytes")
@@ -3648,25 +3665,27 @@ local function _main()
 
 	local _text = nil
 	local _netOk = false
-	local _url = "https://luavalut-auth.vercel.app/api/auth"
-		.. "?key=" .. HttpService:UrlEncode(_ACT_KEY)
-		.. "&hwid=" .. HttpService:UrlEncode(_hwid)
-		.. "&nonce=" .. HttpService:UrlEncode(_nonce)
-		.. "&ts=" .. tostring(_ts)
-	_netOk = pcall(function()
-		_text = game:HttpGet(_url)
+	pcall(function()
+		local _body = HttpService:JSONEncode({ key = _ACT_KEY, hwid = _hwid, nonce = _nonce, ts = _ts })
+		local _resp2 = HttpService:RequestAsync({ Url = "https://luavalut-auth.vercel.app/api/auth", Method = "POST", Headers = {["Content-Type"] = "application/json"}, Body = _body })
+		if _resp2 and type(_resp2.Body) == "string" and _resp2.Body ~= "" then
+			_text = _resp2.Body
+			_netOk = true
+		end
 	end)
-	if not _netOk or type(_text) ~= "string" or _text == "" then
-		_netOk = false
+	if not _netOk then
 		pcall(function()
 			local _nn = tostring(HttpService:GenerateGUID(false))
 			if _nn ~= "" then _nonce = _nn end
-			local _body = HttpService:JSONEncode({ key = _ACT_KEY, hwid = _hwid, nonce = _nonce, ts = _ts })
-			local _resp2 = HttpService:RequestAsync({ Url = "https://luavalut-auth.vercel.app/api/auth", Method = "POST", Headers = {["Content-Type"] = "application/json"}, Body = _body })
-			if _resp2 and type(_resp2.Body) == "string" and _resp2.Body ~= "" then
-				_text = _resp2.Body
-				_netOk = true
-			end
+			_ts = os.time()
+		end)
+		local _url = "https://luavalut-auth.vercel.app/api/auth"
+			.. "?key=" .. HttpService:UrlEncode(_ACT_KEY)
+			.. "&hwid=" .. HttpService:UrlEncode(_hwid)
+			.. "&nonce=" .. HttpService:UrlEncode(_nonce)
+			.. "&ts=" .. tostring(_ts)
+		_netOk = pcall(function()
+			_text = game:HttpGet(_url)
 		end)
 	end
 	if not _netOk or type(_text) ~= "string" or _text == "" then
