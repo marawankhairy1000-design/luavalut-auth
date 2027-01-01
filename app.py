@@ -256,15 +256,44 @@ def _lua_str(message: str) -> str:
 
 
 def kick_lua(message: str) -> str:
-    safe = _lua_str(message)
-    return (
-        f'warn("{safe}")\n'
-        f'if game.Players.LocalPlayer then game.Players.LocalPlayer:Kick("{safe}") end\n'
-    )
+    # No-kick policy: server stubs never kick the player. Denial is enforced
+    # by not serving the payload; the user just sees a warning.
+    return warn_lua(message)
 
 
 def warn_lua(message: str) -> str:
     return f'warn({_lua_str(message)})\n'
+
+
+def _v2_hwid_admit(record, presented, now):
+    """HWID admission for v2 flows. Returns ok/known/rebound/denied.
+    Syncs hwid+hwid_hash, remembers up to 5 recent HWIDs (switching back to a
+    known one is free), caps NEW HWIDs to 3 per 24h."""
+    presented = str(presented or "").strip()
+    if not presented or presented.upper() == "UNKNOWN":
+        return "denied"
+    bound = str(record.get("hwid_hash") or record.get("hwid") or "")
+    recent = [str(x) for x in (record.get("hwid_recent") or []) if x]
+    rebinds = [t for t in (record.get("hwid_rebinds") or []) if isinstance(t, (int, float)) and t > now - 86400]
+    if bound and bound.lower() == presented.lower():
+        return "ok"
+    if presented in recent:
+        record["hwid_hash"] = presented
+        record["hwid"] = presented
+        record["hwid_recent"] = [presented] + [x for x in recent if x != presented]
+        return "known"
+    if not bound:
+        record["hwid_hash"] = presented
+        record["hwid"] = presented
+        record["hwid_recent"] = [presented] + recent[:4]
+        return "ok"
+    if len(rebinds) < 3:
+        record["hwid_hash"] = presented
+        record["hwid"] = presented
+        record["hwid_recent"] = ([presented] + recent)[:5]
+        record["hwid_rebinds"] = rebinds + [now]
+        return "rebound"
+    return "denied"
 
 
 def _key_token_secret(key: str) -> str:
@@ -452,13 +481,8 @@ def raw_script(slug: str, request: Request, key: str = "", hwid: str = ""):
     with _key_lock(_k):
         _store_load_key(_k)
         record = get_key_record(_k) or record
-        bound = record.get("hwid_hash")
-        if not bound and record.get("hwid"):
-            return PlainTextResponse(kick_lua(MSG_HWID_MISMATCH), headers={"Cache-Control": "no-store"})
-        if not bound:
-            record["hwid_hash"] = hw
-            _store_save_key(record)
-        elif bound != hw:
+        _res = _v2_hwid_admit(record, hw, now)
+        if _res == "denied":
             _cnt, _until, _lvl = _HWID_FAILS.get(_fkey, (0, 0, 0))
             _cnt += 1
             if _cnt >= 5:
@@ -466,6 +490,7 @@ def raw_script(slug: str, request: Request, key: str = "", hwid: str = ""):
             else:
                 _HWID_FAILS[_fkey] = (_cnt, 0, _lvl)
             return PlainTextResponse(kick_lua(MSG_HWID_MISMATCH), headers={"Cache-Control": "no-store"})
+        _store_save_key(record)
         _HWID_FAILS.pop(_fkey, None)
         _seed = hw + "|" + _k
     script["views"] = script.get("views", 0) + 1
@@ -3548,7 +3573,7 @@ def _fake_decoy_inner(rng):
 def _fake_decoy2_inner(rng):
     _g = rng.choice(_DECOY_GREETINGS)
     return (
-        'pcall(function() game.Players.LocalPlayer:Kick("luavault: invalid key") end)\n'
+        'warn("luavault: invalid key")\n'
         f'print("{_g}")\n'
         'print("invalid key")\n'
     )
@@ -3846,24 +3871,15 @@ def api_hwid(request: Request, key: str = "", hwid: str = ""):
         return PlainTextResponse(kick_lua(MSG_NOT_WHITELISTED))
     if record.get("trial"):
         return payload_response(record, request, seed_extra=hw + "|" + _k)
-    if record.get("hwid_hash") and not record.get("hwid"):
-        return PlainTextResponse(kick_lua(MSG_HWID_MISMATCH))
     _seed = None
     _resp = None
     _first = False
     with _key_lock(_k):
         _store_load_key(_k)
         record = get_key_record(_k) or record
-        bound = record.get("hwid")
-        if bound is None:
-            record["hwid"] = hw
-            _store_save_key(record)
-            _first = True
-            _seed = hw + "|" + _k
-        elif bound == hw:
-            _HWID_FAILS.pop(_fkey, None)
-            _seed = hw + "|" + _k
-        else:
+        _bound_before = record.get("hwid") or record.get("hwid_hash")
+        _res = _v2_hwid_admit(record, hw, now)
+        if _res == "denied":
             _cnt, _until, _lvl = _HWID_FAILS.get(_fkey, (0, 0, 0))
             _cnt += 1
             if _cnt >= 5:
@@ -3871,6 +3887,11 @@ def api_hwid(request: Request, key: str = "", hwid: str = ""):
             else:
                 _HWID_FAILS[_fkey] = (_cnt, 0, _lvl)
             _resp = PlainTextResponse(kick_lua(MSG_HWID_MISMATCH))
+        else:
+            _store_save_key(record)
+            _HWID_FAILS.pop(_fkey, None)
+            _seed = hw + "|" + _k
+            _first = not _bound_before
     if _first:
         _send_activation_webhook(_k, hw, find_script(record["slug"])[1], record)
     if _seed is not None:
@@ -4067,13 +4088,12 @@ def _auth_core(request, key, hwid, nonce, ts, exec_name=""):
             pass
         elif not bound:
             record["hwid_hash"] = hwid_hash
+            record["hwid"] = hwid_hash
+            record["hwid_recent"] = [hwid_hash]
             _first_bind = True
         elif bound != hwid_hash:
-            _rebinds = [t for t in (record.get("hwid_rebinds") or []) if isinstance(t, (int, float)) and t > now - 86400]
-            if "delta" in _exec_l and len(_rebinds) < 3:
-                record["hwid_hash"] = hwid_hash
-                record["hwid_rebinds"] = _rebinds + [now]
-            else:
+            _res = _v2_hwid_admit(record, hwid_hash, now) if "delta" in _exec_l else "denied"
+            if _res == "denied":
                 _cnt, _until, _lvl = _HWID_FAILS.get(_fkey, (0, 0, 0))
                 _cnt += 1
                 if _cnt >= 5:
@@ -4484,12 +4504,7 @@ pcall(function()
 end)
 
 local function _kick(msg)
-	pcall(function()
-		local plr = _Players and _Players.LocalPlayer
-		if plr then
-			plr:Kick(msg)
-		end
-	end)
+	warn(msg)
 end
 
 local function _main_once(_allowRetry)
