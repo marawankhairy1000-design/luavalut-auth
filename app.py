@@ -262,7 +262,7 @@ def kick_lua(message: str) -> str:
 
 
 def warn_lua(message: str) -> str:
-    return f'warn({_lua_str(message)})\n'
+    return f'warn("{_lua_str(message)}")\n'
 
 
 def _v2_hwid_admit(record, presented, now):
