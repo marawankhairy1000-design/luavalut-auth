@@ -22,7 +22,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
 from pydantic import BaseModel, Field
 
 SITE_NAME = os.getenv("SITE_NAME", "MyScripts")
-API_KEY = os.getenv("API_KEY", "change-me-to-a-long-random-secret")
+API_KEY = os.getenv("API_KEY", "c4244f06f631c81075fadb644e7688975e2c3cf9877dc869")
 
 
 PUBLIC_BASE_URL = os.getenv(
