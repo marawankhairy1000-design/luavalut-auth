@@ -1,0 +1,728 @@
+{
+ "entry": 6,
+ "protos": [
+  {
+   "name": "greet",
+   "nparams": 1,
+   "nslots": 1,
+   "nup": 0,
+   "consts": [
+    {
+     "t": "s",
+     "v": "Hello, "
+    },
+    {
+     "t": "s",
+     "v": "!"
+    },
+    {
+     "t": "nil"
+    }
+   ],
+   "code": [
+    [
+     "CONST",
+     0,
+     null
+    ],
+    [
+     "LOAD",
+     0,
+     null
+    ],
+    [
+     "CONST",
+     1,
+     null
+    ],
+    [
+     "CONCAT",
+     null,
+     null
+    ],
+    [
+     "CONCAT",
+     null,
+     null
+    ],
+    [
+     "RETURN",
+     null,
+     null
+    ],
+    [
+     "CONST",
+     2,
+     null
+    ],
+    [
+     "RETURN",
+     null,
+     null
+    ]
+   ]
+  },
+  {
+   "name": "compute",
+   "nparams": 1,
+   "nslots": 9,
+   "nup": 0,
+   "consts": [
+    {
+     "t": "n",
+     "v": 1
+    },
+    {
+     "t": "n",
+     "v": 2
+    },
+    {
+     "t": "n",
+     "v": 3
+    },
+    {
+     "t": "n",
+     "v": 0
+    },
+    {
+     "t": "n",
+     "v": 10
+    },
+    {
+     "t": "nil"
+    }
+   ],
+   "code": [
+    [
+     "NEWTABLE",
+     null,
+     null
+    ],
+    [
+     "CONST",
+     0,
+     null
+    ],
+    [
+     "SETLIST",
+     1,
+     null
+    ],
+    [
+     "CONST",
+     1,
+     null
+    ],
+    [
+     "SETLIST",
+     2,
+     null
+    ],
+    [
+     "CONST",
+     2,
+     null
+    ],
+    [
+     "SETLIST",
+     3,
+     null
+    ],
+    [
+     "STORE",
+     1,
+     null
+    ],
+    [
+     "LOAD",
+     1,
+     null
+    ],
+    [
+     "STORE",
+     2,
+     null
+    ],
+    [
+     "CONST",
+     3,
+     null
+    ],
+    [
+     "STORE",
+     3,
+     null
+    ],
+    [
+     "LOAD",
+     3,
+     null
+    ],
+    [
+     "STORE",
+     4,
+     null
+    ],
+    [
+     "CONST",
+     0,
+     null
+    ],
+    [
+     "STORE",
+     5,
+     null
+    ],
+    [
+     "LOAD",
+     5,
+     null
+    ],
+    [
+     "STORE",
+     6,
+     null
+    ],
+    [
+     "LOAD",
+     6,
+     null
+    ],
+    [
+     "LOAD",
+     2,
+     null
+    ],
+    [
+     "LEN",
+     null,
+     null
+    ],
+    [
+     "LE",
+     null,
+     null
+    ],
+    [
+     "JMPF",
+     40,
+     null
+    ],
+    [
+     "LOAD",
+     4,
+     null
+    ],
+    [
+     "LOAD",
+     2,
+     null
+    ],
+    [
+     "LOAD",
+     6,
+     null
+    ],
+    [
+     "IDX",
+     null,
+     null
+    ],
+    [
+     "LOAD",
+     0,
+     null
+    ],
+    [
+     "MUL",
+     null,
+     null
+    ],
+    [
+     "ADD",
+     null,
+     null
+    ],
+    [
+     "STORE",
+     7,
+     null
+    ],
+    [
+     "LOAD",
+     7,
+     null
+    ],
+    [
+     "STORE",
+     4,
+     null
+    ],
+    [
+     "LOAD",
+     6,
+     null
+    ],
+    [
+     "CONST",
+     0,
+     null
+    ],
+    [
+     "ADD",
+     null,
+     null
+    ],
+    [
+     "STORE",
+     8,
+     null
+    ],
+    [
+     "LOAD",
+     8,
+     null
+    ],
+    [
+     "STORE",
+     6,
+     null
+    ],
+    [
+     "JUMP",
+     18,
+     null
+    ],
+    [
+     "LOAD",
+     4,
+     null
+    ],
+    [
+     "CONST",
+     4,
+     null
+    ],
+    [
+     "GT",
+     null,
+     null
+    ],
+    [
+     "JMPF",
+     47,
+     null
+    ],
+    [
+     "LOAD",
+     4,
+     null
+    ],
+    [
+     "RETURN",
+     null,
+     null
+    ],
+    [
+     "JUMP",
+     49,
+     null
+    ],
+    [
+     "CONST",
+     3,
+     null
+    ],
+    [
+     "RETURN",
+     null,
+     null
+    ],
+    [
+     "CONST",
+     5,
+     null
+    ],
+    [
+     "RETURN",
+     null,
+     null
+    ]
+   ]
+  },
+  {
+   "name": "add",
+   "nparams": 1,
+   "nslots": 1,
+   "nup": 1,
+   "consts": [
+    {
+     "t": "nil"
+    }
+   ],
+   "code": [
+    [
+     "LOAD",
+     0,
+     null
+    ],
+    [
+     "LOADUP",
+     0,
+     null
+    ],
+    [
+     "ADD",
+     null,
+     null
+    ],
+    [
+     "RETURN",
+     null,
+     null
+    ],
+    [
+     "CONST",
+     0,
+     null
+    ],
+    [
+     "RETURN",
+     null,
+     null
+    ]
+   ]
+  },
+  {
+   "name": "make_adder",
+   "nparams": 1,
+   "nslots": 2,
+   "nup": 0,
+   "consts": [
+    {
+     "t": "nil"
+    }
+   ],
+   "code": [
+    [
+     "LOADFUNC",
+     2,
+     1
+    ],
+    [
+     "UPCAP_LOCAL",
+     0,
+     null
+    ],
+    [
+     "STORE",
+     1,
+     null
+    ],
+    [
+     "LOAD",
+     1,
+     null
+    ],
+    [
+     "RETURN",
+     null,
+     null
+    ],
+    [
+     "CONST",
+     0,
+     null
+    ],
+    [
+     "RETURN",
+     null,
+     null
+    ]
+   ]
+  },
+  {
+   "name": "hidden",
+   "nparams": 0,
+   "nslots": 0,
+   "nup": 0,
+   "consts": [
+    {
+     "t": "s",
+     "v": "TOP-SECRET-CONSTANT"
+    },
+    {
+     "t": "nil"
+    }
+   ],
+   "code": [
+    [
+     "CONST",
+     0,
+     null
+    ],
+    [
+     "RETURN",
+     null,
+     null
+    ],
+    [
+     "CONST",
+     1,
+     null
+    ],
+    [
+     "RETURN",
+     null,
+     null
+    ]
+   ]
+  },
+  {
+   "name": "factory",
+   "nparams": 0,
+   "nslots": 1,
+   "nup": 0,
+   "consts": [
+    {
+     "t": "nil"
+    }
+   ],
+   "code": [
+    [
+     "LOADFUNC",
+     4,
+     0
+    ],
+    [
+     "STORE",
+     0,
+     null
+    ],
+    [
+     "LOAD",
+     0,
+     null
+    ],
+    [
+     "RETURN",
+     null,
+     null
+    ],
+    [
+     "CONST",
+     0,
+     null
+    ],
+    [
+     "RETURN",
+     null,
+     null
+    ]
+   ]
+  },
+  {
+   "name": "main",
+   "nparams": 0,
+   "nslots": 6,
+   "nup": 0,
+   "consts": [
+    {
+     "t": "n",
+     "v": 5
+    },
+    {
+     "t": "s",
+     "v": "print"
+    },
+    {
+     "t": "s",
+     "v": "Tester"
+    },
+    {
+     "t": "n",
+     "v": 2
+    },
+    {
+     "t": "n",
+     "v": 37
+    },
+    {
+     "t": "nil"
+    }
+   ],
+   "code": [
+    [
+     "LOADFUNC",
+     0,
+     0
+    ],
+    [
+     "STORE",
+     0,
+     null
+    ],
+    [
+     "LOADFUNC",
+     1,
+     0
+    ],
+    [
+     "STORE",
+     1,
+     null
+    ],
+    [
+     "LOADFUNC",
+     3,
+     0
+    ],
+    [
+     "STORE",
+     2,
+     null
+    ],
+    [
+     "LOADFUNC",
+     5,
+     0
+    ],
+    [
+     "STORE",
+     3,
+     null
+    ],
+    [
+     "LOAD",
+     2,
+     null
+    ],
+    [
+     "CONST",
+     0,
+     null
+    ],
+    [
+     "CALL",
+     1,
+     null
+    ],
+    [
+     "STORE",
+     4,
+     null
+    ],
+    [
+     "LOAD",
+     4,
+     null
+    ],
+    [
+     "STORE",
+     5,
+     null
+    ],
+    [
+     "GETG",
+     1,
+     null
+    ],
+    [
+     "LOAD",
+     0,
+     null
+    ],
+    [
+     "CONST",
+     2,
+     null
+    ],
+    [
+     "CALL",
+     1,
+     null
+    ],
+    [
+     "CALL",
+     1,
+     null
+    ],
+    [
+     "POP",
+     null,
+     null
+    ],
+    [
+     "GETG",
+     1,
+     null
+    ],
+    [
+     "LOAD",
+     1,
+     null
+    ],
+    [
+     "CONST",
+     3,
+     null
+    ],
+    [
+     "CALL",
+     1,
+     null
+    ],
+    [
+     "CALL",
+     1,
+     null
+    ],
+    [
+     "POP",
+     null,
+     null
+    ],
+    [
+     "GETG",
+     1,
+     null
+    ],
+    [
+     "LOAD",
+     5,
+     null
+    ],
+    [
+     "CONST",
+     4,
+     null
+    ],
+    [
+     "CALL",
+     1,
+     null
+    ],
+    [
+     "CALL",
+     1,
+     null
+    ],
+    [
+     "POP",
+     null,
+     null
+    ],
+    [
+     "CONST",
+     5,
+     null
+    ],
+    [
+     "RETURN",
+     null,
+     null
+    ]
+   ]
+  }
+ ]
+}
