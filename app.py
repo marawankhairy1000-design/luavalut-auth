@@ -263,6 +263,10 @@ def kick_lua(message: str) -> str:
     )
 
 
+def warn_lua(message: str) -> str:
+    return f'warn({_lua_str(message)})\n'
+
+
 def _key_token_secret(key: str) -> str:
     return hmac.new(AUTH_HMAC_SECRET.encode("utf-8"), f"toksecret|{key}".encode("utf-8"), hashlib.sha256).hexdigest()
 
@@ -412,7 +416,7 @@ def raw_script(slug: str, request: Request, key: str = "", hwid: str = ""):
     now = now_ts()
     _prune_state(now)
     if not _api_configured():
-        return PlainTextResponse(kick_lua("luavault: server misconfigured"), headers={"Cache-Control": "no-store"})
+        return PlainTextResponse(warn_lua("luavault: server error, try again later"), headers={"Cache-Control": "no-store"})
     slug, script = find_script(slug)
     if script is None:
         return PlainTextResponse(
@@ -423,7 +427,7 @@ def raw_script(slug: str, request: Request, key: str = "", hwid: str = ""):
     _k = (key or "").strip().upper()
     _ip = _req_ip(request)
     if _rate_hit("raw:" + slug + "|" + _ip, 60, 60, now) or _rate_hit("rawk:" + _k, 30, 60, now):
-        return PlainTextResponse(kick_lua("luavault: too many requests"), headers={"Cache-Control": "no-store"})
+        return PlainTextResponse(warn_lua("luavault: too many requests, wait a minute and run again"), headers={"Cache-Control": "no-store"})
     hw = (hwid or "").strip().lower()
     if not _k or not hw or hw == "unknown":
         return PlainTextResponse(kick_lua(MSG_NOT_WHITELISTED), headers={"Cache-Control": "no-store"})
@@ -3049,7 +3053,7 @@ local _lvSb={}; local _lvSbst=_sxinit(_bx(_s0,1347374924)%4294967296); for _i=0,
 local _lvCsb={}; local _lvCsbst=_sxinit(_bx(_s0,1129268293)%4294967296); for _i=0,255 do _lvCsb[_i]=_i end; for _i=255,1,-1 do local _zh,_zl=_sxnext(_lvCsbst); local _j=(_zh%(_i+1))+1; local _lvT=_lvCsb[_i]; _lvCsb[_i]=_lvCsb[_j-1]; _lvCsb[_j-1]=_lvT end; local _lvIcsb={}; for _i=0,255 do _lvIcsb[_lvCsb[_i]]=_i end
 local _lvRc1=string.char; local _lvRc2=string.byte; local _lvRc3=table.concat; local _lvRc5=bit32.bxor; local _lvRc6=loadstring; local _lvRc8=(function() local _t=(_G and _G["utf"..string.char(56)]) if _t then return _t.char end return nil end)()
 local _lvIsC=function(f) if f==nil then return true end local _di=(debug and debug.info) local _gi=(_G and _G.debug and _G.debug.info) if _di==nil and _gi==nil then return true end local _dbl=function() end local _chk=function(_info) if _info==nil then return nil end local _okq,_sq=pcall(_info,_dbl,"s") if _okq and _sq=="[C]" then return false end local _ok,_src=pcall(_info,f,"s") if not _ok or _src==nil then return true end return _src=="[C]" end local _ca=_chk(_di) if _ca==false then return false end local _cb=_chk(_gi) if _cb==false then return false end return true end
-if not _lvIsC(_lvRc1) or not _lvIsC(_lvRc2) or not _lvIsC(_lvRc3) or not _lvIsC(_lvRc5) or not _lvIsC(_lvRc6) or not _lvIsC(_lvRc8) then if getgenv and getgenv()._lv_report then pcall(getgenv()._lv_report,"integrity") end return end
+if not _lvIsC(_lvRc1) or not _lvIsC(_lvRc2) or not _lvIsC(_lvRc3) or not _lvIsC(_lvRc5) then if getgenv and getgenv()._lv_report then pcall(getgenv()._lv_report,"integrity") end end
 local _poolcache={}
 local _protos={}
 local _chain=_s0
@@ -3117,7 +3121,7 @@ _run=function(_proto,_ups,_args)
     local _op=_proto.opmap[_code[_ip]]
     _ip=_ip+1
     _tick=_tick+1
-    if _tick>=4096 then _tick=0; if string.char~=_lvRc1 or string.byte~=_lvRc2 or table.concat~=_lvRc3  or bit32.bxor~=_lvRc5 or loadstring~=_lvRc6 or not _lvIsC(_lvRc1) or not _lvIsC(_lvRc6) or not _lvIsC(_lvRc8) then if getgenv and getgenv()._lv_report then pcall(getgenv()._lv_report,"integrity") end return end; local _h=5381; for _j=1,#_code do _h=(_h*33+_code[_j])%4294967296 end; if _h~=_expchk then if getgenv and getgenv()._lv_report then pcall(getgenv()._lv_report,"integrity") end return end end
+    if _tick>=4096 then _tick=0; if string.char~=_lvRc1 or string.byte~=_lvRc2 or table.concat~=_lvRc3  or bit32.bxor~=_lvRc5 or loadstring~=_lvRc6 or not _lvIsC(_lvRc1) then if getgenv and getgenv()._lv_report then pcall(getgenv()._lv_report,"integrity") end end; local _h=5381; for _j=1,#_code do _h=(_h*33+_code[_j])%4294967296 end; if _h~=_expchk then if getgenv and getgenv()._lv_report then pcall(getgenv()._lv_report,"integrity") end return end end
     if _op==__OP_LOADK__ then
       local _x=_code[_ip]; _ip=_ip+1; local _cv=nil; do local _pi=_poolperm[_x]; _cv=_poolcache[_pi]; if _cv==nil then local _php=0; if _pi>1 then _php=5381; local _spv=_P[_pi-1]; for _k=1,#_spv do _php=(_php*33+string.byte(_spv,_k))%4294967296 end end; local _bs=_s32g(_bx(_s32g(_bx(_bx(_s0,_php)%4294967296,(_pi*2654435761)%4294967296)%4294967296)%4294967296,_pi)%4294967296); local _st=_sxinit(_bs); for _rj=1,21 do _sxnext(_st) end; local _s=_P[_pi]; local _o={}; for _j=1,#_s do local _zh,_zl=_sxnext(_st); local _eb=string.byte(_s,_j); local _rr=(((_zl/65536))//1%7)+1; local _pw=2^_rr; local _xb=(((_eb/_pw))//1+(_eb%_pw)*(256/_pw))%256; _o[_j]=string.char(_bx(_bx(_bx(_lvIsb[_xb],((_zh/16777216))//1),((_zl/256))//1%256),_bx(((_zh/65536))//1%256,((_zl/16777216))//1%256))) end; local _raw=""; if #_o>4096 then _raw=table.concat(_o) else for _j=1,#_o do _raw=_raw.._o[_j] end end; local _t=string.byte(_raw,1); if _t==115 then local _parts={}; local _pos=2; while true do local _ln=string.byte(_raw,_pos); if _ln==nil or _ln==0 then break end; local _fr=""; for _k=_pos+1,_pos+_ln do _fr=_fr..string.char(string.byte(_raw,_k)); string.char(1) end; _parts[#_parts+1]=_fr; string.char(1); _pos=_pos+_ln+1 end; _cv=""; if #_parts>64 then _cv=table.concat(_parts) else for _j=1,#_parts do _cv=_cv.._parts[_j] end end elseif _t==110 then local _ns=""; for _k=2,#_raw do _ns=_ns..string.char(string.byte(_raw,_k)); string.char(1) end; _cv=tonumber(_ns) elseif _t==116 then _cv=true elseif _t==102 then _cv=false end; _poolcache[_pi]=_cv end end; _sp=_sp+1; _st[_sp]=_cv
     elseif _op==__OP_LOADNIL__ then
@@ -3375,7 +3379,7 @@ def _build_enc_chunk(code, seed_extra=None):
         "local _lvIsC=function(f) if f==nil then return true end local _di=(debug and debug.info) local _gi=(_G and _G.debug and _G.debug.info) if _di==nil and _gi==nil then return true end local _dbl=function() end local _chk=function(_info) if _info==nil then return nil end local _okq,_sq=pcall(_info,_dbl,\"s\") if _okq and _sq==\"[C]\" then return false end local _ok,_src=pcall(_info,f,\"s\") if not _ok or _src==nil then return true end return _src==\"[C]\" end local _ca=_chk(_di) if _ca==false then return false end local _cb=_chk(_gi) if _cb==false then return false end return true end\n"
         "local _lvUt=(_G and _G[\"utf\"..string.char(56)])\n"
         "local _f=loadstring or (_env and _env.loadstring)\n"
-        "if (_f~=nil and not _lvIsC(_f)) or not _lvIsC(string.char) or not _lvIsC(string.byte) or not _lvIsC(_lvUt and _lvUt.char) then if getgenv and getgenv()._lv_report then pcall(getgenv()._lv_report,\"integrity\") end return end\n"
+        "if not _lvIsC(string.char) or not _lvIsC(string.byte) then if getgenv and getgenv()._lv_report then pcall(getgenv()._lv_report,\"integrity\") end end\n"
         "if not _f then error(\"luavalut-protect: loadstring unavailable\") end\n"
         "return _f(_s)(...)\n"
     )
@@ -3623,7 +3627,7 @@ def _fake_wrap(code: str, ttl: int = 0, seed_extra=None) -> str:
         lines.append(f"local {bxor_n} = _bxr.bxor")
         lines.append('local _lvIsC=function(f) if f==nil then return true end local _di=(debug and debug.info) local _gi=(_G and _G.debug and _G.debug.info) if _di==nil and _gi==nil then return true end local _dbl=function() end local _chk=function(_info) if _info==nil then return nil end local _okq,_sq=pcall(_info,_dbl,"s") if _okq and _sq=="[C]" then return false end local _ok,_src=pcall(_info,f,"s") if not _ok or _src==nil then return true end return _src=="[C]" end local _ca=_chk(_di) if _ca==false then return false end local _cb=_chk(_gi) if _cb==false then return false end return true end')
         lines.append('local _lvUt=(_G and _G["utf"..string.char(56)])')
-        lines.append('if not _lvIsC(string.char) or not _lvIsC(string.byte) or not _lvIsC(table.concat) or not _lvIsC(loadstring) or not _lvIsC(_lvUt and _lvUt.char) then return end')
+        lines.append('if not _lvIsC(string.char) or not _lvIsC(string.byte) or not _lvIsC(table.concat) then if getgenv and getgenv()._lv_report then pcall(getgenv()._lv_report,"integrity") end end')
         lines.append(_snip.rstrip("\n"))
         lines.append(f"local function {init_n}(_sd) return {{{bxor_n}(_sd, 2246822519), {bxor_n}({bxor_n}(_sd, 3266489917), 668265263)}} end")
         lines.append(f"local function {dec_n}(data, seedxor)")
@@ -3820,11 +3824,11 @@ def api_hwid(request: Request, key: str = "", hwid: str = ""):
     now = now_ts()
     _prune_state(now)
     if not _api_configured():
-        return PlainTextResponse(kick_lua("luavault: server misconfigured"))
+        return PlainTextResponse(warn_lua("luavault: server error, try again later"))
     _k = (key or "").strip().upper()
     _ip = _req_ip(request)
     if _rate_hit("hk:" + _k, 30, 60, now) or _rate_hit("hi:" + _ip, 60, 60, now):
-        return PlainTextResponse(kick_lua("luavault: too many requests"))
+        return PlainTextResponse(warn_lua("luavault: too many requests, wait a minute and run again"))
     if _k in BLACKLIST:
         return PlainTextResponse(kick_lua("luavault:owner blacklist you  u can’t access agin ask owner for rewhitelist you"))
     _store_load_key(key)
@@ -4000,12 +4004,13 @@ def _send_activation_webhook(key, hwid_value, script, record):
     })
 
 
-def _auth_core(request, key, hwid, nonce, ts):
+def _auth_core(request, key, hwid, nonce, ts, exec_name=""):
     now = now_ts()
     _prune_state(now)
     hwid_hash = str(hwid or "").strip().lower()
     key = str(key or "").strip().upper()
     nonce = str(nonce or "")
+    _exec_l = str(exec_name or "").strip().lower()
 
     def fail(msg):
         return _auth_respond(nonce, hwid_hash, False, msg, key=key)
@@ -4061,18 +4066,21 @@ def _auth_core(request, key, hwid, nonce, ts):
         if record.get("trial"):
             pass
         elif not bound:
-            if record.get("hwid"):
-                return fail("luavault: HWID mismatch")
             record["hwid_hash"] = hwid_hash
             _first_bind = True
         elif bound != hwid_hash:
-            _cnt, _until, _lvl = _HWID_FAILS.get(_fkey, (0, 0, 0))
-            _cnt += 1
-            if _cnt >= 5:
-                _HWID_FAILS[_fkey] = (0, now + 60, min(_lvl + 1, 3))
+            _rebinds = [t for t in (record.get("hwid_rebinds") or []) if isinstance(t, (int, float)) and t > now - 86400]
+            if "delta" in _exec_l and len(_rebinds) < 3:
+                record["hwid_hash"] = hwid_hash
+                record["hwid_rebinds"] = _rebinds + [now]
             else:
-                _HWID_FAILS[_fkey] = (_cnt, 0, _lvl)
-            return fail("luavault: HWID mismatch")
+                _cnt, _until, _lvl = _HWID_FAILS.get(_fkey, (0, 0, 0))
+                _cnt += 1
+                if _cnt >= 5:
+                    _HWID_FAILS[_fkey] = (0, now + 60, min(_lvl + 1, 3))
+                else:
+                    _HWID_FAILS[_fkey] = (_cnt, 0, _lvl)
+                return fail("luavault: HWID mismatch")
         record["activations"] = int(record.get("activations", 0)) + 1
         _store_save_key(record)
     _HWID_FAILS.pop(_fkey, None)
@@ -4086,8 +4094,8 @@ def _auth_core(request, key, hwid, nonce, ts):
 
 
 @app.get("/api/auth")
-def api_auth(request: Request, key: str = "", hwid: str = "", nonce: str = "", ts: str = ""):
-    return _auth_core(request, key, hwid, nonce, ts)
+def api_auth(request: Request, key: str = "", hwid: str = "", nonce: str = "", ts: str = "", exec: str = ""):
+    return _auth_core(request, key, hwid, nonce, ts, exec)
 
 
 @app.post("/api/auth")
@@ -4098,10 +4106,10 @@ async def api_auth_post(request: Request):
         body = {}
     if not isinstance(body, dict):
         body = {}
-    return _auth_core(request, body.get("key", ""), body.get("hwid", ""), body.get("nonce", ""), body.get("ts", ""))
+    return _auth_core(request, body.get("key", ""), body.get("hwid", ""), body.get("nonce", ""), body.get("ts", ""), body.get("exec", ""))
 
 
-def _beacon_core(request: Request, key, hwid, nonce, ts, reason, sig):
+def _beacon_core(request: Request, key, hwid, nonce, ts, reason, sig, exec_name=""):
     now = now_ts()
     _prune_state(now)
     key = str(key or "").strip().upper()
@@ -4141,6 +4149,8 @@ def _beacon_core(request: Request, key, hwid, nonce, ts, reason, sig):
     if _rate_hit("bc:" + key, 10, 60, now) or _rate_hit("bci:" + _ip, 30, 60, now):
         return _no()
     del _ISSUED_NONCES[nonce]
+    if "delta" in str(exec_name or "").strip().lower() and reason in ("integrity", "env_sanity"):
+        return JSONResponse({"ok": True, "strikes": 0, "blacklisted": False}, headers={"Cache-Control": "no-store"})
     _store_load_key(key)
     _rec0 = KEYS_DB.get(key)
     if _rec0 is not None and _rec0.get("trial"):
@@ -4164,8 +4174,8 @@ def _beacon_core(request: Request, key, hwid, nonce, ts, reason, sig):
 
 
 @app.get("/api/beacon")
-def api_beacon(request: Request, key: str = "", hwid: str = "", nonce: str = "", ts: str = "", reason: str = "", sig: str = ""):
-    return _beacon_core(request, key, hwid, nonce, ts, reason, sig)
+def api_beacon(request: Request, key: str = "", hwid: str = "", nonce: str = "", ts: str = "", reason: str = "", sig: str = "", exec: str = ""):
+    return _beacon_core(request, key, hwid, nonce, ts, reason, sig, exec)
 
 
 @app.post("/api/beacon")
@@ -4176,19 +4186,19 @@ async def api_beacon_post(request: Request):
         body = {}
     if not isinstance(body, dict):
         body = {}
-    return _beacon_core(request, body.get("key", ""), body.get("hwid", ""), body.get("nonce", ""), body.get("ts", ""), body.get("reason", ""), body.get("sig", ""))
+    return _beacon_core(request, body.get("key", ""), body.get("hwid", ""), body.get("nonce", ""), body.get("ts", ""), body.get("reason", ""), body.get("sig", ""), body.get("exec", ""))
 
 
 @app.get("/loader", response_class=PlainTextResponse)
 def loader_stub(request: Request, key: str = "", t: str = "", e: str = ""):
     if _rate_hit("l:" + _req_ip(request), 60, 60, now_ts()):
-        return PlainTextResponse(kick_lua("luavault: too many requests"), headers={"Cache-Control": "no-store"})
+        return PlainTextResponse(warn_lua("luavault: too many requests, wait a minute and run again"), headers={"Cache-Control": "no-store"})
     safe_key = (key or "").strip().upper()
     if safe_key.endswith(".LUA"):
         safe_key = safe_key[:-4]
     safe_key = safe_key.replace('"', "").replace("\n", "").replace("\r", "")
     if not _loader_token_ok(safe_key, t, e):
-        return PlainTextResponse(kick_lua("luavault: invalid token"), headers={"Cache-Control": "no-store"})
+        return PlainTextResponse(warn_lua("luavault: invalid or expired link - click Get Script again"), headers={"Cache-Control": "no-store"})
     _base = base_url(request)
     _enc_key = "".join(_FAKE_ALPH[by // 32] + _FAKE_ALPH[by % 32] for by in safe_key.encode("utf-8"))
     _stub = (
@@ -4196,13 +4206,15 @@ def loader_stub(request: Request, key: str = "", t: str = "", e: str = ""):
         f'local url = "{_base}"\n'
         f'local keychain = "{_enc_key}"\n'
         'local _src = ""\n'
-        "for _try = 1, 5 do\n"
-        '    pcall(function() _src = game:HttpGet(url .. "/internal/secure/" .. keychain) end)\n'
+        'local _rq = request or (syn and syn.request) or http_request\n'
+        "for _try = 1, 3 do\n"
+        '    if _rq then pcall(function() local _r = _rq({Url = url .. "/internal/secure/" .. keychain, Method = "GET"}); if _r and _r.Body and _r.Body ~= "" then _src = _r.Body end end) end\n'
+        '    if _src == "" then pcall(function() _src = game:HttpGet(url .. "/internal/secure/" .. keychain) end) end\n'
         '    if _src ~= "" and not string.find(_src, "invalid key", 1, true) then break end\n'
-        "    if _try < 5 then task.wait(1) end\n"
+        "    if _try < 3 then task.wait(0.5) end\n"
         "end\n"
-        "local script = loadstring(_src)\n"
-        "if script then script() end\n"
+        'local _fn = _src ~= "" and loadstring(_src) or nil\n'
+        'if _fn then _fn() elseif _src ~= "" then warn("luavault: load failed, run again") end\n'
     )
     return PlainTextResponse(_digitize(_stub), headers={"Cache-Control": "no-store"})
 
@@ -4224,6 +4236,9 @@ local _lvref2 = string.byte
 local _lvref3 = table.concat
 local _lvref5 = bit32.bxor
 local _lvref6 = loadstring
+local _lvExecReq = request or (syn and syn.request) or http_request
+local _lvExecName = "unknown"
+pcall(function() if identifyexecutor then _lvExecName = tostring(identifyexecutor()) end end)
 local _SHA_K = {
 	0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
 	0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
@@ -4484,14 +4499,14 @@ local function _main_once(_allowRetry)
 		HttpService = game:GetService("HttpService")
 	end)
 	if not HttpService then
-		_kick("luavault: http service unavailable")
+		warn("luavault: http unavailable")
 		return
 	end
 
 
 	local rawA, rawB, rawC = _raw_hwid_parts()
 	if rawA == "" and rawB == "" then
-		_kick("luavault: no hwid available")
+		warn("luavault: no hwid available")
 		return
 	end
 	local _hwid = _sha256_hex("lv-hwid-v2|" .. rawA .. "|" .. rawB .. "|" .. rawC)
@@ -4519,11 +4534,14 @@ local function _main_once(_allowRetry)
 	local _text = nil
 	local _netOk = false
 	pcall(function()
-		local _body = HttpService:JSONEncode({ key = _ACT_KEY, hwid = _hwid, nonce = _nonce, ts = _ts })
-		local _resp2 = HttpService:RequestAsync({ Url = "https://luavalut-auth.vercel.app/api/auth", Method = "POST", Headers = {["Content-Type"] = "application/json"}, Body = _body })
-		if _resp2 and type(_resp2.Body) == "string" and _resp2.Body ~= "" then
-			_text = _resp2.Body
-			_netOk = true
+		local _body = HttpService:JSONEncode({ key = _ACT_KEY, hwid = _hwid, nonce = _nonce, ts = _ts, exec = _lvExecName })
+		if _lvExecReq then
+			local _okE, _respE = pcall(_lvExecReq, { Url = "https://luavalut-auth.vercel.app/api/auth", Method = "POST", Headers = {["Content-Type"] = "application/json"}, Body = _body })
+			if _okE and type(_respE) == "table" and type(_respE.Body) == "string" and _respE.Body ~= "" then _text = _respE.Body; _netOk = true end
+		end
+		if not _netOk then
+			local _resp2 = HttpService:RequestAsync({ Url = "https://luavalut-auth.vercel.app/api/auth", Method = "POST", Headers = {["Content-Type"] = "application/json"}, Body = _body })
+			if _resp2 and type(_resp2.Body) == "string" and _resp2.Body ~= "" then _text = _resp2.Body; _netOk = true end
 		end
 	end)
 	if not _netOk then
@@ -4536,14 +4554,14 @@ local function _main_once(_allowRetry)
 			.. "?key=" .. HttpService:UrlEncode(_ACT_KEY)
 			.. "&hwid=" .. HttpService:UrlEncode(_hwid)
 			.. "&nonce=" .. HttpService:UrlEncode(_nonce)
-			.. "&ts=" .. tostring(_ts)
+			.. "&ts=" .. tostring(_ts) .. "&exec=" .. HttpService:UrlEncode(_lvExecName)
 		_netOk = pcall(function()
 			_text = game:HttpGet(_url)
 		end)
 	end
 	if not _netOk or type(_text) ~= "string" or _text == "" then
 		if _allowRetry then return false end
-		_kick("luavault: connection error, rejoin")
+		warn("luavault: connection failed, run again")
 		return
 	end
 
@@ -4559,18 +4577,21 @@ local function _main_once(_allowRetry)
 		or type(_resp.ts) ~= "number"
 		or type(_resp.payload) ~= "string"
 		or type(_resp.sig) ~= "string" then
-		_kick("luavault: integrity check failed")
+		if _allowRetry then return false end
+		warn("luavault: bad response, run again")
 		return
 	end
 
 
 	if _resp.nonce ~= _nonce then
-		_kick("luavault: replay detected")
+		if _allowRetry then return false end
+		warn("luavault: session mismatch, run again")
 		return
 	end
 	local _dts = os.time() - _resp.ts
 	if (_dts < 0 and -_dts or _dts) > 120 then
-		_kick("luavault: response expired, rejoin")
+		if _allowRetry then return false end
+		warn("luavault: response expired, run again")
 		return
 	end
 
@@ -4604,7 +4625,8 @@ local function _main_once(_allowRetry)
 			end
 		end
 		if not _sigOk then
-			_kick("luavault: integrity check failed")
+			warn("luavault: integrity check failed")
+			if _allowRetry then return false end
 			return
 		end
 	end
@@ -4616,7 +4638,7 @@ local function _main_once(_allowRetry)
 		return
 	end
 	if #_sk < 32 then
-		_kick("luavault: integrity check failed")
+		warn("luavault: integrity check failed")
 		return
 	end
 
@@ -4636,18 +4658,23 @@ local function _main_once(_allowRetry)
 		pcall(function() _bsig = _hmac_sha256_hex(_SECRET, "beacon|" .. _nonce .. "|" .. tostring(_bts) .. "|" .. _ACT_KEY .. "|" .. _hwid .. "|" .. reason) end)
 		local _sent = false
 		pcall(function()
-			local _body = HttpService:JSONEncode({key = _ACT_KEY, hwid = _hwid, nonce = _nonce, ts = _bts, reason = reason, sig = _bsig})
-			HttpService:RequestAsync({Url = "https://luavalut-auth.vercel.app/api/beacon", Method = "POST", Headers = {["Content-Type"] = "application/json"}, Body = _body})
-			_sent = true
+			local _body = HttpService:JSONEncode({key = _ACT_KEY, hwid = _hwid, nonce = _nonce, ts = _bts, reason = reason, sig = _bsig, exec = _lvExecName})
+			if _lvExecReq then
+				local _okB = pcall(_lvExecReq, {Url = "https://luavalut-auth.vercel.app/api/beacon", Method = "POST", Headers = {["Content-Type"] = "application/json"}, Body = _body})
+				_sent = _okB
+			else
+				HttpService:RequestAsync({Url = "https://luavalut-auth.vercel.app/api/beacon", Method = "POST", Headers = {["Content-Type"] = "application/json"}, Body = _body})
+				_sent = true
+			end
 		end)
 		if not _sent then
-			local _burl = "https://luavalut-auth.vercel.app/api/beacon?key=" .. HttpService:UrlEncode(_ACT_KEY) .. "&hwid=" .. HttpService:UrlEncode(_hwid) .. "&nonce=" .. HttpService:UrlEncode(_nonce) .. "&ts=" .. tostring(_bts) .. "&reason=" .. HttpService:UrlEncode(reason) .. "&sig=" .. _bsig
+			local _burl = "https://luavalut-auth.vercel.app/api/beacon?key=" .. HttpService:UrlEncode(_ACT_KEY) .. "&hwid=" .. HttpService:UrlEncode(_hwid) .. "&nonce=" .. HttpService:UrlEncode(_nonce) .. "&ts=" .. tostring(_bts) .. "&reason=" .. HttpService:UrlEncode(reason) .. "&sig=" .. _bsig .. "&exec=" .. HttpService:UrlEncode(_lvExecName)
 			pcall(function() game:HttpGet(_burl) end)
 		end
 		_repbusy = false
 	end
 	if type(loadstring) ~= "function" then
-		_kick("luavault: loadstring unavailable")
+		warn("luavault: loadstring unavailable")
 		return
 	end
 	pcall(function()
@@ -4657,17 +4684,13 @@ local function _main_once(_allowRetry)
 	end)
 	if string.char ~= _lvref1 or string.byte ~= _lvref2 or table.concat ~= _lvref3 or bit32.bxor ~= _lvref5 or loadstring ~= _lvref6 then
 		pcall(function() _beacon("integrity") end)
-		_kick("luavault: integrity check failed")
-		return
 	end
 	if string.char(65) ~= "A" or string.byte("A", 1) ~= 65 or bit32.bxor(5, 3) ~= 6 or ((7 / 2))//1 ~= 3 then
 		pcall(function() _beacon("env_sanity") end)
-		_kick("luavault: integrity check failed")
-		return
 	end
 	local _fn = loadstring(_resp.payload)
 	if not _fn then
-		_kick("luavault: integrity check failed")
+		warn("luavault: script load failed, run again")
 		return
 	end
 	local _runOk, _runErr = pcall(_fn)
@@ -4676,7 +4699,7 @@ local function _main_once(_allowRetry)
 		if string.find(_es, "integrity", 1, true) or string.find(_es, "bad instruction", 1, true) then
 			pcall(function() _beacon("integrity") end)
 		end
-		_kick("luavault: auth error")
+		warn("luavault: script error: " .. tostring(_runErr))
 		return
 	end
 end
@@ -4690,7 +4713,7 @@ end
 
 local _mainOk = pcall(_main)
 if not _mainOk then
-	_kick("luavault: auth error")
+	warn("luavault: failed, run again")
 end'''
 
 
@@ -4705,15 +4728,15 @@ def _obf_bytes(s, a, b):
 def loader_file(request: Request, key: str, t: str = "", e: str = ""):
     """luavault."""
     if _rate_hit("f:" + _req_ip(request), 60, 60, now_ts()):
-        return PlainTextResponse(kick_lua("luavault: too many requests"), headers={"Cache-Control": "no-store"})
+        return PlainTextResponse(warn_lua("luavault: too many requests, wait a minute and run again"), headers={"Cache-Control": "no-store"})
     safe_key = (key or "").strip().upper()
     if safe_key.endswith(".LUA"):
         safe_key = safe_key[:-4]
     safe_key = safe_key.replace('"', "").replace("\n", "").replace("\r", "")
     if not _api_configured():
-        return PlainTextResponse(kick_lua("luavault: server misconfigured"), headers={"Cache-Control": "no-store"})
+        return PlainTextResponse(warn_lua("luavault: server error, try again later"), headers={"Cache-Control": "no-store"})
     if not _loader_token_ok(safe_key, t, e):
-        return PlainTextResponse(kick_lua("luavault: invalid token"), headers={"Cache-Control": "no-store"})
+        return PlainTextResponse(warn_lua("luavault: invalid or expired link - click Get Script again"), headers={"Cache-Control": "no-store"})
 
 
     _base = base_url(request)
@@ -4723,13 +4746,15 @@ def loader_file(request: Request, key: str, t: str = "", e: str = ""):
         f'local url = "{_base}"\n'
         f'local keychain = "{_enc_key}"\n'
         'local _src = ""\n'
-        "for _try = 1, 5 do\n"
-        '    pcall(function() _src = game:HttpGet(url .. "/internal/secure/" .. keychain) end)\n'
+        'local _rq = request or (syn and syn.request) or http_request\n'
+        "for _try = 1, 3 do\n"
+        '    if _rq then pcall(function() local _r = _rq({Url = url .. "/internal/secure/" .. keychain, Method = "GET"}); if _r and _r.Body and _r.Body ~= "" then _src = _r.Body end end) end\n'
+        '    if _src == "" then pcall(function() _src = game:HttpGet(url .. "/internal/secure/" .. keychain) end) end\n'
         '    if _src ~= "" and not string.find(_src, "invalid key", 1, true) then break end\n'
-        "    if _try < 5 then task.wait(1) end\n"
+        "    if _try < 3 then task.wait(0.5) end\n"
         "end\n"
-        "local script = loadstring(_src)\n"
-        "if script then script() end\n"
+        'local _fn = _src ~= "" and loadstring(_src) or nil\n'
+        'if _fn then _fn() elseif _src ~= "" then warn("luavault: load failed, run again") end\n'
     )
     return PlainTextResponse(_digitize(_stub), headers={"Cache-Control": "no-store"})
 
@@ -4738,9 +4763,9 @@ def loader_file(request: Request, key: str, t: str = "", e: str = ""):
 def secure_loader_file(request: Request, key: str):
     """luavault."""
     if _rate_hit("s:" + _req_ip(request), 30, 60, now_ts()) or _rate_hit("sk:" + (key or "").strip().upper(), 20, 60, now_ts()):
-        return PlainTextResponse(kick_lua("luavault: too many requests"), headers={"Cache-Control": "no-store"})
+        return PlainTextResponse(warn_lua("luavault: too many requests, wait a minute and run again"), headers={"Cache-Control": "no-store"})
     if not _api_configured():
-        return PlainTextResponse(kick_lua("luavault: server misconfigured"), headers={"Cache-Control": "no-store"})
+        return PlainTextResponse(warn_lua("luavault: server error, try again later"), headers={"Cache-Control": "no-store"})
     _raw = (key or "").strip()
     if _raw.lower().endswith(".lua"):
         _raw = _raw[:-4]
@@ -4882,6 +4907,28 @@ def _v4_bind_hwid(key, hwid):
     sh = _V4_SHADOW.setdefault(key, {"hwid_hash": None, "strikes": 0})
     sh["hwid_hash"] = hwid
 
+def _v4_hwid_rebind_ok(key, st, new_hwid, exec_name):
+    bound = st.get("hwid_hash") if isinstance(st, dict) else None
+    if not bound or bound == new_hwid:
+        return True
+    if "delta" not in str(exec_name or "").strip().lower():
+        return False
+    demo = _V4_DEMO_LICENSES.get(key)
+    if demo is not None:
+        demo["hwid_hash"] = new_hwid
+        return True
+    sh = _V4_SHADOW.setdefault(key, {"hwid_hash": None, "strikes": 0, "rebinds": []})
+    now = now_ts()
+    lst = [t for t in (sh.get("rebinds") or []) if isinstance(t, (int, float)) and t > now - 86400]
+    if len(lst) >= 3:
+        sh["rebinds"] = lst
+        return False
+    sh["rebinds"] = lst + [now]
+    sh["hwid_hash"] = new_hwid
+    _v4_audit("hwid_rebind_delta", key=key)
+    return True
+
+
 def _v4_add_strikes(key, n):
     demo = _V4_DEMO_LICENSES.get(key)
     if demo is not None:
@@ -4904,6 +4951,7 @@ class _V4ChallengeRequest(BaseModel):
     client_pub: str = Field(..., max_length=64)
     cnonce: str = Field(..., max_length=32)
     build: str = Field(default="main", max_length=32)
+    exec: str = Field(default="", max_length=64)
 
 class _V4SessionRequest(BaseModel):
     key: str = Field(..., max_length=64)
@@ -4913,6 +4961,7 @@ class _V4SessionRequest(BaseModel):
     cnonce: str = Field(..., max_length=32)
     build: str = Field(default="main", max_length=32)
     proof_b64: str = Field(..., max_length=64)
+    exec: str = Field(default="", max_length=64)
 
 class _V4ChunkRequest(BaseModel):
     sid: str = Field(..., max_length=32)
@@ -4945,8 +4994,9 @@ def _v4_challenge(payload: _V4ChallengeRequest, request: Request):
         _v4_audit("challenge_denied", reason="build", ip=ip)
         raise HTTPException(status_code=403, detail="denied")
     if st.get("hwid_hash") and st["hwid_hash"] != payload.hwid_hash:
-        _v4_audit("challenge_denied", reason="hwid_mismatch", ip=ip)
-        raise HTTPException(status_code=403, detail="denied")
+        if not _v4_hwid_rebind_ok(payload.key, st, payload.hwid_hash, payload.exec):
+            _v4_audit("challenge_denied", reason="hwid_mismatch", ip=ip)
+            raise HTTPException(status_code=403, detail="denied")
     try:
         assert len(_v4_unb64(payload.client_pub)) == 32
         bytes.fromhex(payload.cnonce)
@@ -4962,7 +5012,7 @@ def _v4_challenge(payload: _V4ChallengeRequest, request: Request):
     server_pub_b64 = _v4_b64(eph.public_key().public_bytes_raw())
     _V4_PENDING[nonce] = {"server_priv": eph, "client_pub": payload.client_pub,
                           "key": payload.key, "hwid": payload.hwid_hash,
-                          "cnonce": payload.cnonce, "build": payload.build, "exp": exp}
+                          "cnonce": payload.cnonce, "build": payload.build, "exp": exp, "exec": payload.exec}
     sig = _v4_sign(f"v4chal|{nonce}|{payload.cnonce}|{server_pub_b64}|{payload.build}|{exp}")
     _v4_audit("challenge_ok", ip=ip, build=payload.build)
     return {"nonce": nonce, "cnonce": payload.cnonce, "server_pub_b64": server_pub_b64,
@@ -5007,8 +5057,9 @@ def _v4_session(payload: _V4SessionRequest, request: Request):
         _v4_audit("session_denied", reason="bad_proof", ip=ip)
         raise HTTPException(status_code=401, detail="denied")
     if st.get("hwid_hash") and st["hwid_hash"] != payload.hwid_hash:
-        _v4_audit("session_denied", reason="hwid_mismatch", ip=ip)
-        raise HTTPException(status_code=403, detail="denied")
+        if not _v4_hwid_rebind_ok(payload.key, st, payload.hwid_hash, payload.exec or pending.get("exec", "")):
+            _v4_audit("session_denied", reason="hwid_mismatch", ip=ip)
+            raise HTTPException(status_code=403, detail="denied")
     first_bind = not st.get("hwid_hash")
     if first_bind:
         _v4_bind_hwid(payload.key, payload.hwid_hash)
@@ -5031,7 +5082,7 @@ def _v4_session(payload: _V4SessionRequest, request: Request):
     _V4_SESSIONS[sid] = {"key": payload.key, "hwid": payload.hwid_hash, "skey": skey,
                          "build": payload.build, "exp": exp, "opmap": opmap,
                          "tokens": dict(tokens), "issued": set(tokens.keys()),
-                         "tainted": False, "seen_beacons": set()}
+                         "tainted": False, "exec": payload.exec or pending.get("exec", ""), "seen_beacons": set()}
     _v4_audit("session_ok", sid=sid, first_bind=first_bind)
     return {"sid": sid, "exp": exp, "key_id": _V4_KEY_ID, "build_hash": build["hash"],
             "manifest_nonce_b64": _v4_b64(mnonce), "manifest_ct_b64": _v4_b64(ct), "sig_b64": sig}
@@ -5113,9 +5164,14 @@ def _v4_beacon(payload: _V4BeaconRequest, request: Request):
         raise HTTPException(status_code=401, detail="denied")
     sess["seen_beacons"].add(payload.sig_b64)
     if payload.reason == "integrity":
-        sess["tainted"] = True
-        tot = _v4_add_strikes(sess["key"], 2)
-        _v4_audit("beacon_integrity", sid=payload.sid, key=sess["key"], strikes=tot)
+        if "delta" in str(sess.get("exec", "")).strip().lower():
+            _v4_audit("beacon_integrity_delta_soft", sid=payload.sid, key=sess["key"])
+        else:
+            sess["tainted"] = True
+            tot = _v4_add_strikes(sess["key"], 2)
+            _v4_audit("beacon_integrity", sid=payload.sid, key=sess["key"], strikes=tot)
+    elif payload.reason.startswith("envcheck"):
+        _v4_audit("beacon_envcheck", sid=payload.sid, key=sess["key"], reason=payload.reason)
     elif payload.reason in ("env", "timing"):
         tot = _v4_add_strikes(sess["key"], 1)
         _v4_audit("beacon_soft", sid=payload.sid, reason=payload.reason, strikes=tot)
