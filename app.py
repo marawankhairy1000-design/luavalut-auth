@@ -4236,7 +4236,7 @@ def loader_stub(request: Request, key: str = "", t: str = "", e: str = ""):
         'local _src = ""\n'
         'local _rq = request or (syn and syn.request) or http_request\n'
         "for _try = 1, 3 do\n"
-        '    if _rq then pcall(function() local _r = _rq({Url = url .. "/internal/secure/" .. keychain, Method = "GET"}); if _r and _r.Body and _r.Body ~= "" then _src = _r.Body end end) end\n'
+        '    if _rq then local _doneS = false; task.spawn(function() pcall(function() local _r = _rq({Url = url .. "/internal/secure/" .. keychain, Method = "GET"}); if _r and _r.Body and _r.Body ~= "" then _src = _r.Body end end); _doneS = true end); local _tS = os.clock(); while not _doneS and os.clock() - _tS < 8 do task.wait(0.05) end; if not _doneS then warn("luavault: network slow, trying another way...") end end\n'
         '    if _src == "" then pcall(function() _src = game:HttpGet(url .. "/internal/secure/" .. keychain) end) end\n'
         '    if _src ~= "" and not string.find(_src, "invalid key", 1, true) then break end\n'
         "    if _try < 3 then task.wait(0.5) end\n"
@@ -4812,7 +4812,7 @@ def loader_file(request: Request, key: str, t: str = "", e: str = ""):
         'local _src = ""\n'
         'local _rq = request or (syn and syn.request) or http_request\n'
         "for _try = 1, 3 do\n"
-        '    if _rq then pcall(function() local _r = _rq({Url = url .. "/internal/secure/" .. keychain, Method = "GET"}); if _r and _r.Body and _r.Body ~= "" then _src = _r.Body end end) end\n'
+        '    if _rq then local _doneS = false; task.spawn(function() pcall(function() local _r = _rq({Url = url .. "/internal/secure/" .. keychain, Method = "GET"}); if _r and _r.Body and _r.Body ~= "" then _src = _r.Body end end); _doneS = true end); local _tS = os.clock(); while not _doneS and os.clock() - _tS < 8 do task.wait(0.05) end; if not _doneS then warn("luavault: network slow, trying another way...") end end\n'
         '    if _src == "" then pcall(function() _src = game:HttpGet(url .. "/internal/secure/" .. keychain) end) end\n'
         '    if _src ~= "" and not string.find(_src, "invalid key", 1, true) then break end\n'
         "    if _try < 3 then task.wait(0.5) end\n"
