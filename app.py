@@ -802,6 +802,55 @@ class ObfuscateRequest(BaseModel):
     hwid_hash: str = Field(default="", max_length=128)
 
 
+class BotStateRequest(BaseModel):
+    panels: dict = Field(default_factory=dict)
+    keys: dict = Field(default_factory=dict)
+    settings: dict = Field(default_factory=dict)
+
+
+_BOT_STATE = {"data": None}
+
+
+def _store_bot_state(state):
+    if not _KV_URL or not _KV_TOKEN:
+        return
+    try:
+        _redis_cmd(["HSET", "lv:botstate", "state", json.dumps(state)])
+    except Exception:
+        pass
+
+
+def _load_bot_state():
+    if not _KV_URL or not _KV_TOKEN:
+        return None
+    try:
+        v = _redis_cmd(["HGET", "lv:botstate", "state"])
+        return json.loads(v) if v else None
+    except Exception:
+        return None
+
+
+@app.post("/api/bot-state", dependencies=[Depends(require_api_key)])
+def api_bot_state_save(payload: BotStateRequest):
+    state = {
+        "panels": payload.panels or {},
+        "keys": payload.keys or {},
+        "settings": payload.settings or {},
+        "saved_at": now_ts(),
+    }
+    if len(json.dumps(state)) > 8_000_000:
+        raise HTTPException(status_code=413, detail="Bot state too large")
+    _BOT_STATE["data"] = state
+    _store_bot_state(state)
+    return {"ok": True, "saved_at": state["saved_at"], "panels": len(state["panels"]), "keys": len(state["keys"])}
+
+
+@app.get("/api/bot-state", dependencies=[Depends(require_api_key)])
+def api_bot_state_load():
+    data = _load_bot_state() or _BOT_STATE["data"] or {"panels": {}, "keys": {}, "settings": {}}
+    return {"ok": True, "state": data}
+
+
 @app.get("/api/storage", dependencies=[Depends(require_api_key)])
 def api_storage_status():
     configured = bool(_KV_URL and _KV_TOKEN)
@@ -3754,6 +3803,7 @@ def payload_response(record: dict, request: Request, seed_extra=None):
     if script is None:
         return PlainTextResponse(kick_lua(MSG_NOT_WHITELISTED))
     record["activations"] = int(record.get("activations", 0)) + 1
+    _store_save_key(record)
     return PlainTextResponse(fake_wrap_cached(script["code"], ttl=180, seed_extra=seed_extra if seed_extra is not None else record.get("hwid_hash")), headers={"Cache-Control": "no-store"})
 
 
