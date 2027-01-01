@@ -3840,7 +3840,7 @@ def fake_wrap_cached(code: str, ttl: int = 0, seed_extra=None) -> str:
 def payload_response(record: dict, request: Request, seed_extra=None):
     script = find_script(record["slug"])[1]
     if script is None:
-        return PlainTextResponse(kick_lua(MSG_NOT_WHITELISTED))
+        return PlainTextResponse(kick_lua(MSG_NOT_WHITELISTED), headers={"Cache-Control": "no-store"})
     record["activations"] = int(record.get("activations", 0)) + 1
     _store_save_key(record)
     return PlainTextResponse(fake_wrap_cached(script["code"], ttl=180, seed_extra=seed_extra if seed_extra is not None else record.get("hwid_hash")), headers={"Cache-Control": "no-store"})
@@ -3851,26 +3851,26 @@ def api_hwid(request: Request, key: str = "", hwid: str = ""):
     now = now_ts()
     _prune_state(now)
     if not _api_configured():
-        return PlainTextResponse(warn_lua("luavault: server error, try again later"))
+        return PlainTextResponse(warn_lua("luavault: server error, try again later"), headers={"Cache-Control": "no-store"})
     _k = (key or "").strip().upper()
     _ip = _req_ip(request)
     if _rate_hit("hk:" + _k, 30, 60, now) or _rate_hit("hi:" + _ip, 60, 60, now):
-        return PlainTextResponse(warn_lua("luavault: too many requests, wait a minute and run again"))
+        return PlainTextResponse(warn_lua("luavault: too many requests, wait a minute and run again"), headers={"Cache-Control": "no-store"})
     if _k in BLACKLIST:
-        return PlainTextResponse(kick_lua("luavault:owner blacklist you  u can’t access agin ask owner for rewhitelist you"))
+        return PlainTextResponse(kick_lua("luavault:owner blacklist you  u can’t access agin ask owner for rewhitelist you"), headers={"Cache-Control": "no-store"})
     _store_load_key(key)
     record = get_key_record(key)
     if record is not None and record.get("blacklisted"):
-        return PlainTextResponse(kick_lua("luavault:owner blacklist you  u can’t access agin ask owner for rewhitelist you"))
+        return PlainTextResponse(kick_lua("luavault:owner blacklist you  u can’t access agin ask owner for rewhitelist you"), headers={"Cache-Control": "no-store"})
     if record is None or key_expired(record) or (not record.get("redeemed_by") and not record.get("trial")):
-        return PlainTextResponse(kick_lua(MSG_NOT_WHITELISTED))
+        return PlainTextResponse(kick_lua(MSG_NOT_WHITELISTED), headers={"Cache-Control": "no-store"})
     _fkey = _k + "|" + _ip
     _lock = _HWID_FAILS.get(_fkey)
     if _lock and _lock[1] > now:
-        return PlainTextResponse(kick_lua("luavault: too many attempts, try again later"))
+        return PlainTextResponse(kick_lua("luavault: too many attempts, try again later"), headers={"Cache-Control": "no-store"})
     hw = (hwid or "").strip()
     if not hw or hw == "UNKNOWN":
-        return PlainTextResponse(kick_lua(MSG_NOT_WHITELISTED))
+        return PlainTextResponse(kick_lua(MSG_NOT_WHITELISTED), headers={"Cache-Control": "no-store"})
     if record.get("trial"):
         return payload_response(record, request, seed_extra=hw + "|" + _k)
     _seed = None
@@ -3888,7 +3888,7 @@ def api_hwid(request: Request, key: str = "", hwid: str = ""):
                 _HWID_FAILS[_fkey] = (0, now + 60, min(_lvl + 1, 3))
             else:
                 _HWID_FAILS[_fkey] = (_cnt, 0, _lvl)
-            _resp = PlainTextResponse(kick_lua(MSG_HWID_MISMATCH))
+            _resp = PlainTextResponse(kick_lua(MSG_HWID_MISMATCH), headers={"Cache-Control": "no-store"})
         else:
             _store_save_key(record)
             _HWID_FAILS.pop(_fkey, None)
