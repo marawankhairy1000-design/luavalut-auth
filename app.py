@@ -22,7 +22,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
 from pydantic import BaseModel, Field
 
 SITE_NAME = os.getenv("SITE_NAME", "MyScripts")
-API_KEY = os.getenv("API_KEY", "c2cf855acfac7233d63e892c0cfb1fde4bd085a6c299c0c3")
+API_KEY = os.getenv("API_KEY", "c5b90e6b9565b603b1119aa4c28f5f1194a87553e1012a8d")
 
 
 PUBLIC_BASE_URL = os.getenv(
@@ -32,7 +32,7 @@ PUBLIC_BASE_URL = os.getenv(
 
 
 # Derived from API_KEY when AUTH_HMAC_SECRET is unset; set AUTH_HMAC_SECRET on the server for production.
-AUTH_HMAC_SECRET = os.getenv("AUTH_HMAC_SECRET", "34c76b39c34785262c0300227f54f6cc100e14983ca023803d3f87b20780c6f8")
+AUTH_HMAC_SECRET = os.getenv("AUTH_HMAC_SECRET", "5eace7cea19e2d68b706fe997b58f030da0ac3d3d812dbe3abcf406e2a6bd1de")
 _API_KEY_PLACEHOLDER = "change-me-to-a-long-random-secret"
 
 
@@ -4799,7 +4799,7 @@ try:
 except Exception:
     _V4_CRYPTO_OK = False
 
-_V4_SEED = os.getenv("V4_ED25519_SEED", "3411e89c28e6be10599c0014ae7eb4e12f56969660c2d8882bebd289fd5efec1").strip()
+_V4_SEED = os.getenv("V4_ED25519_SEED", "310d540d5c3e78cd3dc354b8aa3bcf5f54b41bbeb14982f6245833832b6e85b1").strip()
 _V4_ED_PRIV = None
 _V4_PUB_B64 = ""
 _V4_KEY_ID = ""
