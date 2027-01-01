@@ -4586,6 +4586,12 @@ local function _main_once(_allowRetry)
 			if _doneE and type(_respE) == "table" and type(_respE.Body) == "string" and _respE.Body ~= "" then _text = _respE.Body; _netOk = true end
 		end
 		if not _netOk then
+			pcall(function()
+				local _nn = tostring(HttpService:GenerateGUID(false))
+				if _nn ~= "" then _nonce = _nn end
+				_ts = os.time()
+			end)
+			_body = HttpService:JSONEncode({ key = _ACT_KEY, hwid = _hwid, nonce = _nonce, ts = _ts, exec = _lvExecName })
 			local _doneR, _respR = false, nil
 			task.spawn(function()
 				local _okR, _rR = pcall(function() return HttpService:RequestAsync({ Url = "https://luavalut-auth.vercel.app/api/auth", Method = "POST", Headers = {["Content-Type"] = "application/json"}, Body = _body }) end)
@@ -4687,7 +4693,7 @@ local function _main_once(_allowRetry)
 
 
 	if not _resp.ok then
-		if _allowRetry and string.find(_resp.msg, "invalid key", 1, true) then return false end
+		if _allowRetry and (string.find(_resp.msg, "invalid key", 1, true) or string.find(_resp.msg, "replay", 1, true)) then return false end
 		_kick(_resp.msg)
 		return
 	end
