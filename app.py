@@ -22,7 +22,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
 from pydantic import BaseModel, Field
 
 SITE_NAME = os.getenv("SITE_NAME", "MyScripts")
-API_KEY = os.getenv("API_KEY", "c4244f06f631c81075fadb644e7688975e2c3cf9877dc869")
+API_KEY = os.getenv("API_KEY", "c2cf855acfac7233d63e892c0cfb1fde4bd085a6c299c0c3")
 
 
 PUBLIC_BASE_URL = os.getenv(
@@ -32,7 +32,7 @@ PUBLIC_BASE_URL = os.getenv(
 
 
 # Derived from API_KEY when AUTH_HMAC_SECRET is unset; set AUTH_HMAC_SECRET on the server for production.
-AUTH_HMAC_SECRET = os.getenv("AUTH_HMAC_SECRET") or hmac.new(API_KEY.encode("utf-8"), b"luavault-auth-secret-v3", hashlib.sha256).hexdigest()
+AUTH_HMAC_SECRET = os.getenv("AUTH_HMAC_SECRET", "34c76b39c34785262c0300227f54f6cc100e14983ca023803d3f87b20780c6f8")
 _API_KEY_PLACEHOLDER = "change-me-to-a-long-random-secret"
 
 
@@ -531,6 +531,14 @@ def api_stats(slug: str, request: Request):
     }
 
 
+@app.get("/api/script-code/{slug}", dependencies=[Depends(require_api_key)])
+def api_script_code(slug: str):
+    slug, script = find_script(slug)
+    if script is None:
+        raise HTTPException(status_code=404, detail="Script not found")
+    return {"ok": True, "slug": slug, "code": script.get("code") or ""}
+
+
 @app.delete("/api/scripts/{slug}", dependencies=[Depends(require_api_key)])
 def api_delete(slug: str, owner_id: str):
     slug = clean_slug(slug)
@@ -838,7 +846,7 @@ def api_bot_state_save(payload: BotStateRequest):
         "settings": payload.settings or {},
         "saved_at": now_ts(),
     }
-    if len(json.dumps(state)) > 8_000_000:
+    if len(json.dumps(state)) > 16_000_000:
         raise HTTPException(status_code=413, detail="Bot state too large")
     _BOT_STATE["data"] = state
     _store_bot_state(state)
