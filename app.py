@@ -4363,7 +4363,19 @@ local function _hex(raw)
 	return table.concat(parts)
 end
 
+local _native_sha = nil
+pcall(function()
+	local _c = (getgenv and getgenv().crypt) or crypt
+	if _c and type(_c.sha256) == "function" then
+		local _t = _c.sha256("abc")
+		if type(_t) == "string" and _t == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad" then _native_sha = _c.sha256 end
+	end
+end)
 local function _sha256_hex(msg)
+	if _native_sha then
+		local _ok, _r = pcall(_native_sha, msg)
+		if _ok and type(_r) == "string" and #_r == 64 then return _r end
+	end
 	return _hex(_sha256_raw(msg))
 end
 
@@ -4559,14 +4571,31 @@ local function _main_once(_allowRetry)
 	local _text = nil
 	local _netOk = false
 	pcall(function()
+		warn("luavault: verifying key...")
 		local _body = HttpService:JSONEncode({ key = _ACT_KEY, hwid = _hwid, nonce = _nonce, ts = _ts, exec = _lvExecName })
 		if _lvExecReq then
-			local _okE, _respE = pcall(_lvExecReq, { Url = "https://luavalut-auth.vercel.app/api/auth", Method = "POST", Headers = {["Content-Type"] = "application/json"}, Body = _body })
-			if _okE and type(_respE) == "table" and type(_respE.Body) == "string" and _respE.Body ~= "" then _text = _respE.Body; _netOk = true end
+			local _doneE, _respE = false, nil
+			task.spawn(function()
+				local _okE, _rE = pcall(_lvExecReq, { Url = "https://luavalut-auth.vercel.app/api/auth", Method = "POST", Headers = {["Content-Type"] = "application/json"}, Body = _body })
+				if _okE then _respE = _rE end
+				_doneE = true
+			end)
+			local _t0E = os.clock()
+			while not _doneE and os.clock() - _t0E < 8 do task.wait(0.05) end
+			if not _doneE then warn("luavault: network slow, trying another way...") end
+			if _doneE and type(_respE) == "table" and type(_respE.Body) == "string" and _respE.Body ~= "" then _text = _respE.Body; _netOk = true end
 		end
 		if not _netOk then
-			local _resp2 = HttpService:RequestAsync({ Url = "https://luavalut-auth.vercel.app/api/auth", Method = "POST", Headers = {["Content-Type"] = "application/json"}, Body = _body })
-			if _resp2 and type(_resp2.Body) == "string" and _resp2.Body ~= "" then _text = _resp2.Body; _netOk = true end
+			local _doneR, _respR = false, nil
+			task.spawn(function()
+				local _okR, _rR = pcall(function() return HttpService:RequestAsync({ Url = "https://luavalut-auth.vercel.app/api/auth", Method = "POST", Headers = {["Content-Type"] = "application/json"}, Body = _body }) end)
+				if _okR then _respR = _rR end
+				_doneR = true
+			end)
+			local _t0R = os.clock()
+			while not _doneR and os.clock() - _t0R < 8 do task.wait(0.05) end
+			if not _doneR then warn("luavault: network still slow, trying another way...") end
+			if _doneR and type(_respR) == "table" and type(_respR.Body) == "string" and _respR.Body ~= "" then _text = _respR.Body; _netOk = true end
 		end
 	end)
 	if not _netOk then
