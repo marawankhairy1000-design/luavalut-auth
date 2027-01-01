@@ -4781,3 +4781,359 @@ def secure_loader_file(request: Request, key: str):
         .replace("__S64LUA__", _S64_LUA)
     )
     return PlainTextResponse(fake_wrap_cached(_lua, ttl=300), headers={"Cache-Control": "no-store"})
+
+# =====================================================================
+# LuaVault v4 endpoints (merged) — blind client, server-side entitlement.
+# All names are _v4-prefixed to avoid collisions with the code above.
+# If the cryptography library or build_main.json is missing, ONLY the
+# /api/v4/* endpoints answer 503; the rest of the site is unaffected.
+# =====================================================================
+from pathlib import Path as _V4Path
+try:
+    from cryptography.hazmat.primitives import hashes as _v4_hashes
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey as _V4EdPriv
+    from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey as _V4XPriv, X25519PublicKey as _V4XPub
+    from cryptography.hazmat.primitives.ciphers.aead import ChaCha20Poly1305 as _V4AEAD
+    from cryptography.hazmat.primitives.kdf.hkdf import HKDF as _V4HKDF
+    _V4_CRYPTO_OK = True
+except Exception:
+    _V4_CRYPTO_OK = False
+
+_V4_SEED = os.getenv("V4_ED25519_SEED", "3411e89c28e6be10599c0014ae7eb4e12f56969660c2d8882bebd289fd5efec1").strip()
+_V4_ED_PRIV = None
+_V4_PUB_B64 = ""
+_V4_KEY_ID = ""
+if _V4_CRYPTO_OK:
+    try:
+        _V4_ED_PRIV = _V4EdPriv.from_private_bytes(bytes.fromhex(_V4_SEED)) if len(_V4_SEED) == 64 else _V4EdPriv.generate()
+        _v4_pub_raw = _V4_ED_PRIV.public_key().public_bytes_raw()
+        _V4_PUB_B64 = base64.b64encode(_v4_pub_raw).decode()
+        _V4_KEY_ID = hashlib.sha256(_v4_pub_raw).hexdigest()[:12]
+    except Exception:
+        _V4_CRYPTO_OK = False
+
+def _v4_b64(b):
+    return base64.b64encode(b).decode()
+
+def _v4_unb64(s):
+    return base64.b64decode(str(s).encode())
+
+def _v4_sign(msg):
+    return _v4_b64(_V4_ED_PRIV.sign(msg.encode()))
+
+def _v4_load_builds():
+    try:
+        p = _V4Path(__file__).resolve().parent / "build_main.json"
+        data = json.loads(p.read_text(encoding="utf-8"))
+        slug = data.get("slug") or os.getenv("V4_BUILD_SLUG", "main")
+        protos = data["protos"]
+        canon = json.dumps(
+            [{"nparams": x["nparams"], "nslots": x["nslots"], "nup": x["nup"],
+              "consts": x["consts"], "code": x["code"]} for x in protos],
+            sort_keys=True, separators=(",", ":")).encode()
+        return {slug: {"protos": protos, "entry": data.get("entry", 0),
+                       "hash": hashlib.sha256(canon).hexdigest()}}
+    except Exception:
+        return {}
+
+_V4_BUILDS = _v4_load_builds() if _V4_CRYPTO_OK else {}
+_V4_PENDING = {}
+_V4_SESSIONS = {}
+_V4_AUDIT = []
+_V4_SHADOW = {}
+_V4_DEMO_LICENSES = {
+    "LV-DEMO-0001-0002": {"build": "main", "expires_at": 0, "blacklisted": False,
+                          "hwid_hash": None, "strikes": 0, "redeemed_by": "42"},
+}
+_V4_FAKE_LO, _V4_FAKE_HI = 201, 235
+
+def _v4_audit(ev, **kw):
+    _V4_AUDIT.append({"ts": now_ts(), "ev": ev, **kw})
+
+def _v4_ready():
+    if not _V4_CRYPTO_OK or not _V4_BUILDS:
+        raise HTTPException(status_code=503, detail="v4 unavailable on this deployment")
+
+def _v4_license_state(key):
+    # Unified view over (a) demo v4 licenses and (b) real site keys.
+    demo = _V4_DEMO_LICENSES.get(key)
+    if demo is not None:
+        return demo
+    rec = get_key_record(key)
+    if rec is None:
+        return None
+    sh = _V4_SHADOW.setdefault(key, {"hwid_hash": None, "strikes": 0})
+    return {"build": None,
+            "expires_at": float(rec.get("expires_at") or 0),
+            "blacklisted": bool(rec.get("blacklisted") or key in BLACKLIST or sh["strikes"] >= 4),
+            "hwid_hash": sh["hwid_hash"], "strikes": sh["strikes"]}
+
+def _v4_license_ok(st):
+    if st is None or st.get("blacklisted"):
+        return False
+    exp = float(st.get("expires_at") or 0)
+    return exp == 0 or exp > now_ts()
+
+def _v4_bind_hwid(key, hwid):
+    demo = _V4_DEMO_LICENSES.get(key)
+    if demo is not None:
+        demo["hwid_hash"] = hwid
+        return
+    sh = _V4_SHADOW.setdefault(key, {"hwid_hash": None, "strikes": 0})
+    sh["hwid_hash"] = hwid
+
+def _v4_add_strikes(key, n):
+    demo = _V4_DEMO_LICENSES.get(key)
+    if demo is not None:
+        demo["strikes"] = int(demo.get("strikes") or 0) + n
+        if demo["strikes"] >= 4:
+            demo["blacklisted"] = True
+        return demo["strikes"]
+    sh = _V4_SHADOW.setdefault(key, {"hwid_hash": None, "strikes": 0})
+    sh["strikes"] = int(sh.get("strikes") or 0) + n
+    return sh["strikes"]
+
+def _v4_skey(ctx, shared):
+    return _V4HKDF(algorithm=_v4_hashes.SHA256(), length=32,
+                   salt=bytes.fromhex(ctx["nonce"]) + bytes.fromhex(ctx["cnonce"]),
+                   info=f"v4sess|{ctx['key']}|{ctx['hwid']}|{ctx['build']}".encode()).derive(shared)
+
+class _V4ChallengeRequest(BaseModel):
+    key: str = Field(..., max_length=64)
+    hwid_hash: str = Field(..., max_length=128)
+    client_pub: str = Field(..., max_length=64)
+    cnonce: str = Field(..., max_length=32)
+    build: str = Field(default="main", max_length=32)
+
+class _V4SessionRequest(BaseModel):
+    key: str = Field(..., max_length=64)
+    hwid_hash: str = Field(..., max_length=128)
+    client_pub: str = Field(..., max_length=64)
+    nonce: str = Field(..., max_length=32)
+    cnonce: str = Field(..., max_length=32)
+    build: str = Field(default="main", max_length=32)
+    proof_b64: str = Field(..., max_length=64)
+
+class _V4ChunkRequest(BaseModel):
+    sid: str = Field(..., max_length=32)
+    chunk_id: int
+    token: str = Field(..., max_length=32)
+
+class _V4BeaconRequest(BaseModel):
+    sid: str = Field(..., max_length=32)
+    ts: int
+    reason: str = Field(..., max_length=32)
+    sig_b64: str = Field(..., max_length=64)
+
+@app.get("/api/v4/pubkey")
+def _v4_pubkey():
+    _v4_ready()
+    return {"key_id": _V4_KEY_ID, "pubkey_b64": _V4_PUB_B64, "builds": sorted(_V4_BUILDS)}
+
+@app.post("/api/v4/challenge")
+def _v4_challenge(payload: _V4ChallengeRequest, request: Request):
+    _v4_ready()
+    ip = _req_ip(request)
+    if _rate_hit(f"v4chal|{ip}|{payload.key}", 10, 60, now_ts()):
+        _v4_audit("challenge_ratelimited", ip=ip)
+        raise HTTPException(status_code=429, detail="denied")
+    st = _v4_license_state(payload.key)
+    if not _v4_license_ok(st) or payload.build not in _V4_BUILDS:
+        _v4_audit("challenge_denied", reason="license", ip=ip)
+        raise HTTPException(status_code=403, detail="denied")
+    if st.get("build") is not None and st.get("build") != payload.build:
+        _v4_audit("challenge_denied", reason="build", ip=ip)
+        raise HTTPException(status_code=403, detail="denied")
+    if st.get("hwid_hash") and st["hwid_hash"] != payload.hwid_hash:
+        _v4_audit("challenge_denied", reason="hwid_mismatch", ip=ip)
+        raise HTTPException(status_code=403, detail="denied")
+    try:
+        assert len(_v4_unb64(payload.client_pub)) == 32
+        bytes.fromhex(payload.cnonce)
+        assert len(payload.cnonce) == 32
+    except Exception:
+        raise HTTPException(status_code=400, detail="denied")
+    now = now_ts()
+    for k in [k for k, v in _V4_PENDING.items() if v["exp"] < now]:
+        _V4_PENDING.pop(k, None)
+    eph = _V4XPriv.generate()
+    nonce = secrets.token_bytes(16).hex()
+    exp = now + 30
+    server_pub_b64 = _v4_b64(eph.public_key().public_bytes_raw())
+    _V4_PENDING[nonce] = {"server_priv": eph, "client_pub": payload.client_pub,
+                          "key": payload.key, "hwid": payload.hwid_hash,
+                          "cnonce": payload.cnonce, "build": payload.build, "exp": exp}
+    sig = _v4_sign(f"v4chal|{nonce}|{payload.cnonce}|{server_pub_b64}|{payload.build}|{exp}")
+    _v4_audit("challenge_ok", ip=ip, build=payload.build)
+    return {"nonce": nonce, "cnonce": payload.cnonce, "server_pub_b64": server_pub_b64,
+            "key_id": _V4_KEY_ID, "sig_b64": sig, "exp": exp, "build": payload.build}
+
+@app.post("/api/v4/session")
+def _v4_session(payload: _V4SessionRequest, request: Request):
+    _v4_ready()
+    ip = _req_ip(request)
+    if _rate_hit(f"v4sess|{ip}", 10, 60, now_ts()):
+        _v4_audit("session_ratelimited", ip=ip)
+        raise HTTPException(status_code=429, detail="denied")
+    pending = _V4_PENDING.pop(payload.nonce, None)
+    if pending is None:
+        _v4_audit("session_denied", reason="unknown_or_replayed_nonce", ip=ip)
+        raise HTTPException(status_code=401, detail="denied")
+    if pending["exp"] < now_ts():
+        _v4_audit("session_denied", reason="expired_nonce", ip=ip)
+        raise HTTPException(status_code=401, detail="denied")
+    if (pending["key"] != payload.key or pending["hwid"] != payload.hwid_hash
+            or pending["client_pub"] != payload.client_pub
+            or pending["cnonce"] != payload.cnonce or pending["build"] != payload.build):
+        _v4_audit("session_denied", reason="pending_mismatch", ip=ip)
+        raise HTTPException(status_code=401, detail="denied")
+    st = _v4_license_state(payload.key)
+    if not _v4_license_ok(st):
+        _v4_audit("session_denied", reason="license", ip=ip)
+        raise HTTPException(status_code=403, detail="denied")
+    try:
+        shared = pending["server_priv"].exchange(_V4XPub.from_public_bytes(_v4_unb64(payload.client_pub)))
+    except Exception:
+        raise HTTPException(status_code=400, detail="denied")
+    ctx = {"nonce": payload.nonce, "cnonce": payload.cnonce, "key": payload.key,
+           "hwid": payload.hwid_hash, "build": payload.build}
+    skey = _v4_skey(ctx, shared)
+    expected = hmac.new(skey, f"proof|{payload.nonce}|{payload.cnonce}|{payload.hwid_hash}".encode(), hashlib.sha256).digest()
+    try:
+        given = _v4_unb64(payload.proof_b64)
+    except Exception:
+        given = b""
+    if not hmac.compare_digest(given, expected):
+        _v4_audit("session_denied", reason="bad_proof", ip=ip)
+        raise HTTPException(status_code=401, detail="denied")
+    if st.get("hwid_hash") and st["hwid_hash"] != payload.hwid_hash:
+        _v4_audit("session_denied", reason="hwid_mismatch", ip=ip)
+        raise HTTPException(status_code=403, detail="denied")
+    first_bind = not st.get("hwid_hash")
+    if first_bind:
+        _v4_bind_hwid(payload.key, payload.hwid_hash)
+    build = _V4_BUILDS[payload.build]
+    sid = secrets.token_bytes(16).hex()
+    exp = now_ts() + 300
+    rng = random.Random(int.from_bytes(secrets.token_bytes(8), "big"))
+    used_ops = {ins[0] for p in build["protos"] for ins in p["code"]}
+    pool = list(range(11, 200)); rng.shuffle(pool)
+    opmap = {op: pool[i] for i, op in enumerate(sorted(used_ops))}
+    tokens = {build["entry"]: secrets.token_bytes(16).hex()}
+    manifest = {"sid": sid, "exp": exp, "build": payload.build, "build_hash": build["hash"],
+                "entry": build["entry"], "opcodes": opmap,
+                "chunks": [{"id": pid, "token": tok} for pid, tok in sorted(tokens.items())]}
+    manifest_pt = json.dumps(manifest, separators=(",", ":"), sort_keys=True).encode()
+    mnonce = secrets.token_bytes(12)
+    aad = f"manifest|{sid}|{build['hash']}".encode()
+    ct = _V4AEAD(skey).encrypt(mnonce, manifest_pt, aad)
+    sig = _v4_sign(f"v4man|{sid}|{payload.client_pub}|{payload.nonce}|{payload.cnonce}|{build['hash']}|{exp}|{hashlib.sha256(manifest_pt).hexdigest()}")
+    _V4_SESSIONS[sid] = {"key": payload.key, "hwid": payload.hwid_hash, "skey": skey,
+                         "build": payload.build, "exp": exp, "opmap": opmap,
+                         "tokens": dict(tokens), "issued": set(tokens.keys()),
+                         "tainted": False, "seen_beacons": set()}
+    _v4_audit("session_ok", sid=sid, first_bind=first_bind)
+    return {"sid": sid, "exp": exp, "key_id": _V4_KEY_ID, "build_hash": build["hash"],
+            "manifest_nonce_b64": _v4_b64(mnonce), "manifest_ct_b64": _v4_b64(ct), "sig_b64": sig}
+
+@app.post("/api/v4/chunk")
+def _v4_chunk(payload: _V4ChunkRequest, request: Request):
+    _v4_ready()
+    sess = _V4_SESSIONS.get(payload.sid)
+    if sess is None or sess["exp"] < now_ts():
+        _v4_audit("chunk_denied", reason="no_session")
+        raise HTTPException(status_code=401, detail="denied")
+    if _rate_hit(f"v4chunk|{payload.sid}", 180, 60, now_ts()):
+        raise HTTPException(status_code=429, detail="denied")
+    st = _v4_license_state(sess["key"])
+    if not _v4_license_ok(st) or (st.get("hwid_hash") and st["hwid_hash"] != sess["hwid"]):
+        _v4_audit("chunk_denied", reason="revoked_or_hwid", sid=payload.sid)
+        raise HTTPException(status_code=403, detail="denied")
+    expected = sess["tokens"].get(payload.chunk_id)
+    if expected is None or not hmac.compare_digest(str(payload.token), expected):
+        _v4_audit("chunk_denied", reason="bad_token", sid=payload.sid, chunk_id=payload.chunk_id)
+        raise HTTPException(status_code=404, detail="denied")
+    sess["tokens"].pop(payload.chunk_id, None)
+    build = _V4_BUILDS[sess["build"]]
+    proto = build["protos"][payload.chunk_id]
+    next_tokens = {}
+    for ins in proto["code"]:
+        if ins[0] == "LOADFUNC":
+            cid2 = ins[1]
+            if cid2 not in sess["issued"]:
+                tok2 = secrets.token_bytes(16).hex()
+                sess["tokens"][cid2] = tok2
+                sess["issued"].add(cid2)
+                next_tokens[cid2] = tok2
+    rng = random.Random(int.from_bytes(secrets.token_bytes(8), "big"))
+    code = []
+    pos_of = []
+    for ins in proto["code"]:
+        if rng.random() < 0.22:
+            code.append([rng.randint(_V4_FAKE_LO, _V4_FAKE_HI), rng.randint(0, 999), rng.randint(0, 999)])
+        pos_of.append(len(code))
+        code.append([sess["opmap"][ins[0]], ins[1] if ins[1] is not None else 0,
+                     ins[2] if ins[2] is not None else 0])
+    def _map_target(t):
+        if t is None:
+            return 0
+        return pos_of[t] if 0 <= t < len(pos_of) else len(code)
+    for idx2, ins2 in enumerate(proto["code"]):
+        if ins2[0] in ("JUMP", "JMPF", "JMPT"):
+            code[pos_of[idx2]][1] = _map_target(ins2[1])
+    shipped = {"id": payload.chunk_id, "nparams": proto["nparams"], "nslots": proto["nslots"],
+               "nup": proto["nup"], "consts": proto["consts"], "code": code, "next": next_tokens}
+    pt = json.dumps(shipped, separators=(",", ":"), sort_keys=True).encode()
+    key = sess["skey"] if not sess["tainted"] else bytes(b ^ 0xFF for b in sess["skey"])
+    nonce = secrets.token_bytes(12)
+    aad = f"chunk|{payload.sid}|{payload.chunk_id}|{build['hash']}".encode()
+    ct = _V4AEAD(key).encrypt(nonce, pt, aad)
+    _v4_audit("chunk_ok", sid=payload.sid, chunk_id=payload.chunk_id)
+    return {"nonce_b64": _v4_b64(nonce), "ct_b64": _v4_b64(ct)}
+
+@app.post("/api/v4/beacon")
+def _v4_beacon(payload: _V4BeaconRequest, request: Request):
+    _v4_ready()
+    sess = _V4_SESSIONS.get(payload.sid)
+    if sess is None or sess["exp"] < now_ts():
+        raise HTTPException(status_code=401, detail="denied")
+    if abs(now_ts() - int(payload.ts)) > 60:
+        _v4_audit("beacon_denied", reason="stale")
+        raise HTTPException(status_code=401, detail="denied")
+    if payload.sig_b64 in sess["seen_beacons"]:
+        _v4_audit("beacon_denied", reason="replay")
+        raise HTTPException(status_code=401, detail="denied")
+    expected = hmac.new(sess["skey"], f"beacon|{payload.sid}|{payload.ts}|{payload.reason}".encode(), hashlib.sha256).digest()
+    try:
+        given = _v4_unb64(payload.sig_b64)
+    except Exception:
+        given = b""
+    if not hmac.compare_digest(given, expected):
+        _v4_audit("beacon_denied", reason="bad_sig")
+        raise HTTPException(status_code=401, detail="denied")
+    sess["seen_beacons"].add(payload.sig_b64)
+    if payload.reason == "integrity":
+        sess["tainted"] = True
+        tot = _v4_add_strikes(sess["key"], 2)
+        _v4_audit("beacon_integrity", sid=payload.sid, key=sess["key"], strikes=tot)
+    elif payload.reason in ("env", "timing"):
+        tot = _v4_add_strikes(sess["key"], 1)
+        _v4_audit("beacon_soft", sid=payload.sid, reason=payload.reason, strikes=tot)
+    else:
+        _v4_audit("beacon_other", sid=payload.sid, reason=payload.reason)
+    return {"ok": True}
+
+class _V4RevokeRequest(BaseModel):
+    key: str = Field(..., max_length=64)
+
+@app.post("/api/v4/admin/revoke")
+def _v4_admin_revoke(payload: _V4RevokeRequest, x_admin_token: str = Header(default="")):
+    _v4_ready()
+    want = os.getenv("V4_ADMIN_TOKEN", "")
+    if not want or not hmac.compare_digest(x_admin_token, want):
+        raise HTTPException(status_code=403, detail="denied")
+    demo = _V4_DEMO_LICENSES.get(payload.key)
+    if demo is not None:
+        demo["blacklisted"] = True
+    _v4_audit("admin_revoke", key=payload.key)
+    return {"ok": True}
