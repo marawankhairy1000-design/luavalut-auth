@@ -4235,8 +4235,9 @@ def loader_stub(request: Request, key: str = "", t: str = "", e: str = ""):
         '    if _src ~= "" and not string.find(_src, "invalid key", 1, true) then break end\n'
         "    if _try < 3 then task.wait(0.5) end\n"
         "end\n"
-        'local _fn = _src ~= "" and loadstring(_src) or nil\n'
-        'if _fn then _fn() elseif _src ~= "" then warn("luavault: load failed, run again") end\n'
+        'local _fn, _le = nil, nil\n'
+        'if _src ~= "" then _fn, _le = loadstring(_src) end\n'
+        'if _fn then _fn() elseif _src ~= "" then warn("luavault: loadstring error: " .. tostring(_le)) else warn("luavault: fetch failed, run again") end\n'
     )
     return PlainTextResponse(_digitize(_stub), headers={"Cache-Control": "no-store"})
 
@@ -4707,9 +4708,9 @@ local function _main_once(_allowRetry)
 		pcall(function() _beacon("env_sanity") end)
 	end
 	warn("luavault: key OK, running script...")
-	local _fn = loadstring(_resp.payload)
+	local _fn, _le = loadstring(_resp.payload)
 	if not _fn then
-		warn("luavault: script load failed, run again")
+		warn("luavault: script loadstring error: " .. tostring(_le))
 		return
 	end
 	local _runOk, _runErr = pcall(_fn)
@@ -4772,8 +4773,9 @@ def loader_file(request: Request, key: str, t: str = "", e: str = ""):
         '    if _src ~= "" and not string.find(_src, "invalid key", 1, true) then break end\n'
         "    if _try < 3 then task.wait(0.5) end\n"
         "end\n"
-        'local _fn = _src ~= "" and loadstring(_src) or nil\n'
-        'if _fn then _fn() elseif _src ~= "" then warn("luavault: load failed, run again") end\n'
+        'local _fn, _le = nil, nil\n'
+        'if _src ~= "" then _fn, _le = loadstring(_src) end\n'
+        'if _fn then _fn() elseif _src ~= "" then warn("luavault: loadstring error: " .. tostring(_le)) else warn("luavault: fetch failed, run again") end\n'
     )
     return PlainTextResponse(_digitize(_stub), headers={"Cache-Control": "no-store"})
 
