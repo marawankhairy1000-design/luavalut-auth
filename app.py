@@ -307,13 +307,16 @@ def loader_token(key: str, expires_unix: int) -> str:
 def _loader_token_ok(key: str, t: str, e: str) -> bool:
     if not _api_configured() or not key or not t or not e:
         return False
-    try:
-        exp = int(float(e))
-    except (TypeError, ValueError):
+    # Tolerate copy-paste junk (e.g. Discord markdown [url](url) remnants):
+    # take the leading digits of e and leading hex of t.
+    _em = re.match(r'\d+', str(e).strip())
+    _tm = re.match(r'[0-9a-fA-F]+', str(t).strip())
+    if not _em or not _tm:
         return False
+    exp = int(_em.group(0))
     if exp < now_ts():
         return False
-    return hmac.compare_digest(loader_token(key, exp), (t or "").strip().lower())
+    return hmac.compare_digest(loader_token(key, exp), _tm.group(0).lower())
 
 
 def loader_expires_unix(record: dict) -> int:
@@ -4219,6 +4222,9 @@ def loader_stub(request: Request, key: str = "", t: str = "", e: str = ""):
     if safe_key.endswith(".LUA"):
         safe_key = safe_key[:-4]
     safe_key = safe_key.replace('"', "").replace("\n", "").replace("\r", "")
+    _km = re.search(r'LV(?:-[A-Z0-9]+)+', safe_key)
+    if _km:
+        safe_key = _km.group(0)
     if not _loader_token_ok(safe_key, t, e):
         return PlainTextResponse(warn_lua("luavault: invalid or expired link - click Get Script again"), headers={"Cache-Control": "no-store"})
     _base = base_url(request)
@@ -4753,6 +4759,9 @@ def loader_file(request: Request, key: str, t: str = "", e: str = ""):
     if safe_key.endswith(".LUA"):
         safe_key = safe_key[:-4]
     safe_key = safe_key.replace('"', "").replace("\n", "").replace("\r", "")
+    _km = re.search(r'LV(?:-[A-Z0-9]+)+', safe_key)
+    if _km:
+        safe_key = _km.group(0)
     if not _api_configured():
         return PlainTextResponse(warn_lua("luavault: server error, try again later"), headers={"Cache-Control": "no-store"})
     if not _loader_token_ok(safe_key, t, e):
