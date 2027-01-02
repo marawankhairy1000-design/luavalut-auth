@@ -2731,7 +2731,7 @@ def _lv_enc1(data, seed):
         st ^= st >> 17
         st ^= (st << 5) & mask
         st &= mask
-        st2 = _lv_mul32(st2, 1664525)
+        st2 = (st2 * 1664525) & mask
         st2 = (st2 + 1013904223 + pc * 257) & mask
         st2 ^= st >> 16
         st2 ^= (st2 << 13) & mask
@@ -2788,7 +2788,7 @@ def _lv_names():
     rng = secrets.SystemRandom()
     need = ["one", "two", "Pw", "chr", "genv", "btt", "bx", "ls", "rs", "sub", "alpha", "lut", "st", "blob", "out", "n", "i", "byte", "f",
             "kb", "key", "ga", "gb", "gc", "svc", "plr", "sig", "non", "exname", "hsvc", "url", "resp", "nl", "head", "parts", "part", "pl", "isc", "di", "dbl", "okq", "sq", "okv", "srcv", "lsv", "bcn", "tok", "want", "hh", "al", "ah", "src", "bu",
-            "cat", "bor", "mul", "decp", "decs", "s2f", "seed", "seedb", "tsd", "ssd", "ss", "oo", "tbl", "sd", "st2", "pc", "pp", "c", "posb", "r", "ad", "x", "p", "aa", "bb", "bl", "bh", "ll", "mid", "fn", "reason", "fnv0", "pml", "pmh", "sta", "st2a", "pca", "ppa", "stb", "st2b", "pcb", "ppb", "bi",
+            "cat", "bor", "mul", "decp", "decs", "s2f", "seed", "seedb", "tsd", "ssd", "ss", "oo", "tbl", "sd", "st2", "pc", "pp", "c", "posb", "r", "ad", "x", "p", "aa", "bb", "bl", "bh", "ll", "mid", "fn", "reason", "fnv0", "pml", "pmh", "sta", "st2a", "pca", "ppa", "stb", "st2b", "pcb", "ppb", "bi", "gi", "gu", "oki", "inf", "oku", "ups",
             "m16", "m256", "m64k", "m32", "c61", "c29", "c17", "c73", "cinv", "c7", "c8", "s3", "s4", "s5", "s8", "s13", "s16", "s17", "s24", "lcgm", "lcgt", "m257",
             "strblk", "strwconn", "strwbad", "strwsess", "strwload", "strsvc", "strana", "strply", "strauth", "strbcnu", "strunk", "ptbl", "lcglo", "lcghi", "s2lo", "s2hi"]
     used = set(_LV_KW)
@@ -2910,13 +2910,24 @@ end
 local @@isc@@=function(@@fn@@)
 if @@fn@@==nil then return true end
 local @@di@@=(debug and debug.info) or (@@genv@@.debug and @@genv@@.debug.info)
-if @@di@@==nil then return true end
+if @@di@@~=nil then
 local @@dbl@@=function() end
 local @@okq@@,@@sq@@=pcall(@@di@@,@@dbl@@,"s")
 if @@okq@@ and @@sq@@=="[C]" then return false end
 local @@okv@@,@@srcv@@=pcall(@@di@@,@@fn@@,"s")
-if not @@okv@@ or @@srcv@@==nil then return true end
-return @@srcv@@=="[C]"
+if @@okv@@ and @@srcv@@~=nil and @@srcv@@~="[C]" then return false end
+end
+local @@gi@@=(debug and debug.getinfo) or (@@genv@@.debug and @@genv@@.debug.getinfo)
+if @@gi@@~=nil then
+local @@oki@@,@@inf@@=pcall(@@gi@@,@@fn@@)
+if @@oki@@ and type(@@inf@@)=="table" and @@inf@@.what=="Lua" then return false end
+end
+local @@gu@@=(debug and debug.getupvalues) or (@@genv@@.debug and @@genv@@.debug.getupvalues)
+if @@gu@@~=nil then
+local @@oku@@,@@ups@@=pcall(@@gu@@,@@fn@@)
+if @@oku@@ and type(@@ups@@)=="table" and #@@ups@@>=@@one@@ then return false end
+end
+return true
 end
 local @@strblk@@=@@decs@@("__STRBLK__")
 local @@strwload@@=@@decs@@("__STRWLOAD__")
@@ -3093,13 +3104,24 @@ end
 local @@isc@@=function(@@fn@@)
 if @@fn@@==nil then return true end
 local @@di@@=(debug and debug.info) or (@@genv@@.debug and @@genv@@.debug.info)
-if @@di@@==nil then return true end
+if @@di@@~=nil then
 local @@dbl@@=function() end
 local @@okq@@,@@sq@@=pcall(@@di@@,@@dbl@@,"s")
 if @@okq@@ and @@sq@@=="[C]" then return false end
 local @@okv@@,@@srcv@@=pcall(@@di@@,@@fn@@,"s")
-if not @@okv@@ or @@srcv@@==nil then return true end
-return @@srcv@@=="[C]"
+if @@okv@@ and @@srcv@@~=nil and @@srcv@@~="[C]" then return false end
+end
+local @@gi@@=(debug and debug.getinfo) or (@@genv@@.debug and @@genv@@.debug.getinfo)
+if @@gi@@~=nil then
+local @@oki@@,@@inf@@=pcall(@@gi@@,@@fn@@)
+if @@oki@@ and type(@@inf@@)=="table" and @@inf@@.what=="Lua" then return false end
+end
+local @@gu@@=(debug and debug.getupvalues) or (@@genv@@.debug and @@genv@@.debug.getupvalues)
+if @@gu@@~=nil then
+local @@oku@@,@@ups@@=pcall(@@gu@@,@@fn@@)
+if @@oku@@ and type(@@ups@@)=="table" and #@@ups@@>=@@one@@ then return false end
+end
+return true
 end
 local @@fnv0@@=__FNV0__
 local @@pml@@=__PRIMELO__
@@ -3392,13 +3414,24 @@ end
 local @@isc@@=function(@@fn@@)
 if @@fn@@==nil then return true end
 local @@di@@=(debug and debug.info) or (@@genv@@.debug and @@genv@@.debug.info)
-if @@di@@==nil then return true end
+if @@di@@~=nil then
 local @@dbl@@=function() end
 local @@okq@@,@@sq@@=pcall(@@di@@,@@dbl@@,"s")
 if @@okq@@ and @@sq@@=="[C]" then return false end
 local @@okv@@,@@srcv@@=pcall(@@di@@,@@fn@@,"s")
-if not @@okv@@ or @@srcv@@==nil then return true end
-return @@srcv@@=="[C]"
+if @@okv@@ and @@srcv@@~=nil and @@srcv@@~="[C]" then return false end
+end
+local @@gi@@=(debug and debug.getinfo) or (@@genv@@.debug and @@genv@@.debug.getinfo)
+if @@gi@@~=nil then
+local @@oki@@,@@inf@@=pcall(@@gi@@,@@fn@@)
+if @@oki@@ and type(@@inf@@)=="table" and @@inf@@.what=="Lua" then return false end
+end
+local @@gu@@=(debug and debug.getupvalues) or (@@genv@@.debug and @@genv@@.debug.getupvalues)
+if @@gu@@~=nil then
+local @@oku@@,@@ups@@=pcall(@@gu@@,@@fn@@)
+if @@oku@@ and type(@@ups@@)=="table" and #@@ups@@>=@@one@@ then return false end
+end
+return true
 end
 local @@strblk@@=@@decs@@("__STRBLK__")
 local @@strwload@@=@@decs@@("__STRWLOAD__")
@@ -3566,6 +3599,14 @@ def _lv_vm_chunk(code, seed_extra=None):
     return text
 
 
+
+def _lv_payload(code, seed_extra=None):
+    code = str(code or "")
+    if len(code.encode("utf-8", "ignore")) > 20000:
+        hdr = "-- luavault v1.1 best panel bot\n"
+        return code if code.startswith(hdr) else hdr + code
+    return _lv_vm_chunk(code, seed_extra)
+
 def _lv_fnv(data):
     h = 2166136261
     for b in data:
@@ -3580,7 +3621,7 @@ def _lv_token(key, nonce, hwid_hash):
 
 def _lv_encrypt(code, key, hwid_hash, nonce=""):
     seed = _lv_seed(key, hwid_hash, nonce)
-    enc = _lv_enc_bytes(_lv_vm_chunk(code, None).encode("utf-8"), seed)
+    enc = _lv_enc_bytes(_lv_payload(code, None).encode("utf-8"), seed)
     txt = (_LV_STUB.replace("__SEED__", _lv_expr(seed)).replace("__BLOB__", _lv_letters(enc))
            .replace("__STRBLK__", _lv_strblob(_FAKE_TXT))
            .replace("__STRWLOAD__", _lv_strblob("luavault: loadstring failed")))
@@ -3661,7 +3702,7 @@ def api_auth(request: Request, key: str = "", hwid: str = "", nonce: str = "", t
     seed = _lv_seed(key, hwid_hash, nonce)
     _calc = hashlib.sha256(("lv-hwid-v2|" + signals).encode("utf-8", "ignore")).hexdigest()
     try:
-        _vm = _lv_vm_chunk(script["code"], _calc)
+        _vm = _lv_payload(script["code"], _calc)
     except Exception:
         return fail("luavault: unsupported script")
     _csum = _lv_fnv(_vm.encode("utf-8"))
