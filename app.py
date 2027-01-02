@@ -3794,26 +3794,22 @@ def _fake_wrap(code: str, ttl: int = 0, seed_extra=None) -> str:
         lines.append(f"if chosen == nil and envOk then chosen = {dec_n}(segB, 0) end")
         lines.append(f"if chosen == nil and envOk then chosen = {dec_n}(segC, 0) end")
         lines.append("if chosen ~= nil then")
-        lines.append("  local chunkFn = loadstring(chosen)")
+        lines.append("  local chunkFn, chunkErr = loadstring(chosen)")
         lines.append("  if chunkFn ~= nil then")
-        lines.append("    local okRun = pcall(chunkFn)")
+        lines.append("    local okRun, runErr = pcall(chunkFn)")
         lines.append("    if not okRun then")
         lines.append("      if getgenv and getgenv()._lv_report then pcall(getgenv()._lv_report, \"integrity\") end")
-        lines.append("      warn(\"please wait while your content is loading\")")
-        lines.append("      print(\"something unexpected happened please try later\")")
+        lines.append("      warn(\"luavault: script error: \" .. tostring(runErr))")
         lines.append("    end")
         lines.append("  else")
-        lines.append("    warn(\"please wait while your content is loading\")")
-        lines.append("    print(\"something unexpected happened please try later\")")
+        lines.append("    warn(\"luavault: loadstring error: \" .. tostring(chunkErr))")
         lines.append("  end")
         lines.append("end")
         lines.append("if not envOk then")
-        lines.append("  warn(\"please wait while your content is loading\")")
-        lines.append("  print(\"something unexpected happened please try later\")")
+        lines.append("  warn(\"luavault: env check failed\")")
         lines.append("end")
         lines.append("if chosen == nil then")
-        lines.append("  warn(\"please wait while your content is loading\")")
-        lines.append("  print(\"something unexpected happened please try later\")")
+        lines.append("  warn(\"luavault: decode failed\")")
         lines.append("end")
         out = _digitize("\n".join(lines) + "\n")
         if "TOPSECRET" in out:
@@ -3830,13 +3826,18 @@ def fake_wrap_cached(code: str, ttl: int = 0, seed_extra=None) -> str:
         digest = hashlib.sha256(code.encode("utf-8", "ignore")).hexdigest() + ":" + str(int(ttl)) + ":" + (seed_extra or "")
     except Exception:
         return _fake_wrap(code, ttl, seed_extra)
+    _now = time.time()
     hit = _FAKE_CACHE.get(digest)
     if hit is not None:
-        return hit
+        if isinstance(hit, tuple):
+            if not hit[1] or hit[1] > _now:
+                return hit[0]
+        else:
+            return hit
     out = _fake_wrap(code, ttl, seed_extra)
     if len(_FAKE_CACHE) > 64:
         _FAKE_CACHE.clear()
-    _FAKE_CACHE[digest] = out
+    _FAKE_CACHE[digest] = (out, (_now + int(ttl)) if ttl else 0)
     return out
 
 
@@ -3995,7 +3996,7 @@ def _auth_respond(nonce, hwid_hash, ok, msg, payload="", usage=0, sk="", ts_over
     sig = _auth_sign(nonce, ts_now, hwid_hash, ok, msg, payload, sk, key)
 
     return JSONResponse(
-        {"ok": ok, "msg": msg, "nonce": nonce, "ts": ts_now, "payload": payload, "payload_b64": (base64.b64encode(payload.encode("utf-8")).decode("utf-8") if payload else ""), "usage": usage, "sig": sig},
+        {"ok": ok, "msg": msg, "nonce": nonce, "ts": ts_now, "payload": payload, "usage": usage, "sig": sig},
         headers={"Cache-Control": "no-store"},
     )
 
@@ -4112,7 +4113,7 @@ def _auth_core(request, key, hwid, nonce, ts, exec_name=""):
     _ISSUED_NONCES[nonce] = (key, hwid_hash, now + 600)
     ts_resp = now_ts()
     sk = _sess_derive(key, nonce, ts_resp, hwid_hash)
-    payload = fake_wrap_cached(script["code"], ttl=120, seed_extra=hwid_hash + "|" + sk)
+    payload = obfuscate_cached(script["code"], hwid_hash) if len(script["code"]) > 100000 else fake_wrap_cached(script["code"], ttl=3600, seed_extra=hwid_hash)
     if _first_bind:
         _send_activation_webhook(key, hwid_hash, script, record)
     return _auth_respond(nonce, hwid_hash, True, "ok", payload, record["activations"], sk, ts_resp, key=key)
@@ -4233,6 +4234,7 @@ def loader_stub(request: Request, key: str = "", t: str = "", e: str = ""):
         "-- luavault auth\n"
         f'local url = "{_base}"\n'
         f'local keychain = "{_enc_key}"\n'
+        'warn("luavault: loading...")\n'
         'local _src = ""\n'
         'local _rq = request or (syn and syn.request) or http_request\n'
         "for _try = 1, 2 do\n"
@@ -4585,7 +4587,7 @@ local function _main_once(_allowRetry)
 				_doneA = true
 			end)
 			local _t0A = os.clock()
-			while not _doneA and os.clock() - _t0A < 10 do task.wait(0.05) end
+			while not _doneA and os.clock() - _t0A < 15 do task.wait(0.05) end
 			if not _doneA then warn("luavault: network slow, trying another way...") end
 			if _doneA and type(_respA) == "table" and type(_respA.Body) == "string" and _respA.Body ~= "" then _text = _respA.Body; _netOk = true end
 		end
@@ -4604,7 +4606,7 @@ local function _main_once(_allowRetry)
 					_doneE = true
 				end)
 				local _t0E = os.clock()
-				while not _doneE and os.clock() - _t0E < 3 do task.wait(0.05) end
+				while not _doneE and os.clock() - _t0E < 6 do task.wait(0.05) end
 				if not _doneE then warn("luavault: network slow, trying another way...") end
 				if _doneE and type(_respE) == "table" and type(_respE.Body) == "string" and _respE.Body ~= "" then _text = _respE.Body; _netOk = true end
 			end
@@ -4623,7 +4625,7 @@ local function _main_once(_allowRetry)
 				_doneR = true
 			end)
 			local _t0R = os.clock()
-			while not _doneR and os.clock() - _t0R < 3 do task.wait(0.05) end
+			while not _doneR and os.clock() - _t0R < 6 do task.wait(0.05) end
 			if not _doneR then warn("luavault: network still slow, trying another way...") end
 			if _doneR and type(_respR) == "table" and type(_respR.Body) == "string" and _respR.Body ~= "" then _text = _respR.Body; _netOk = true end
 		end
@@ -4645,7 +4647,7 @@ local function _main_once(_allowRetry)
 			_doneG = true
 		end)
 		local _t0G = os.clock()
-		while not _doneG and os.clock() - _t0G < 8 do task.wait(0.05) end
+		while not _doneG and os.clock() - _t0G < 12 do task.wait(0.05) end
 		_netOk = _doneG and type(_text) == "string" and _text ~= ""
 	end)
 	end
@@ -4839,6 +4841,7 @@ def loader_file(request: Request, key: str, t: str = "", e: str = ""):
         "-- luavault auth\n"
         f'local url = "{_base}"\n'
         f'local keychain = "{_enc_key}"\n'
+        'warn("luavault: loading...")\n'
         'local _src = ""\n'
         'local _rq = request or (syn and syn.request) or http_request\n'
         "for _try = 1, 2 do\n"
