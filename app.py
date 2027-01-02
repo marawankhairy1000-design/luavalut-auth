@@ -1,21 +1,4 @@
-"""LuaVault v2 - loadstring site with key system + encrypted, tamper-proof payloads.
-
-What this file adds over app 3.py (all 22 original endpoints are kept intact,
-so bot.py keeps working):
-  * every script served to a customer is compiled into a private bytecode VM and
-    encrypted into a letters-only payload - plaintext never leaves the server;
-  * payloads are bound to the licence key that fetched them, so a dumped payload
-    only decrypts when the client's global `script_key` matches;
-  * uploads are dry-run protected, so a script that cannot be protected is
-    rejected at upload time instead of breaking on the customer's machine;
-  * /raw/{slug} (unauthenticated) now serves a protected, key-unbound payload and
-    can be switched off completely with LV_PUBLIC_RAW=0;
-  * secrets come from the environment instead of being hardcoded in the source;
-  * /api/raw is rate limited per key to stop key/slug scraping.
-
-Environment: LV_BOT_API_KEY, LV_DATA_FILE, LV_SITE_NAME, LV_PROTECT_STRICT,
-LV_PUBLIC_RAW, LV_DECOYS, LV_RATE_LIMIT.
-"""
+"""LuaVault v1 - simple plain loadstring site with key system (no encryption)."""
 import hashlib
 import hmac
 import json
@@ -24,84 +7,13 @@ import secrets
 import string
 import threading
 import time
-import urllib.parse
 from datetime import datetime, timezone
 
 from fastapi import Body, Depends, FastAPI, HTTPException, Request
 from fastapi.responses import PlainTextResponse
 
-# --- protection layer -------------------------------------------------------
-PROTECT_AVAILABLE = False
-PROTECT_ERROR = ""
-try:
-    from luavault_obf.integration import protect_for_key
-    from luavault_obf.cli import protect_source
-    PROTECT_AVAILABLE = True
-except Exception as _exc:            # pragma: no cover - deployment safety
-    PROTECT_ERROR = str(_exc)
-
-    def protect_for_key(code, slug, key=None, decoys=3):
-        return code
-
-PROTECT_STRICT = os.environ.get("LV_PROTECT_STRICT", "1") not in ("0", "false", "False")
-PUBLIC_RAW = os.environ.get("LV_PUBLIC_RAW", "1") not in ("0", "false", "False")
-DECOYS = int(os.environ.get("LV_DECOYS", "3"))
-RATE_LIMIT = int(os.environ.get("LV_RATE_LIMIT", "120"))     # fetches / minute / key
-_RATE = {}
-
-
-def protect_script(code, slug, key=None):
-    """Protect a payload, failing closed when strict mode is on."""
-    if not PROTECT_AVAILABLE:
-        # Never fall back to plaintext silently: that would leak the script.
-        return None if PROTECT_STRICT else code
-    try:
-        return protect_for_key(code, slug, key, decoys=DECOYS)
-    except Exception:
-        if PROTECT_STRICT:
-            return None
-        return code
-
-
-def rate_ok(bucket):
-    now = time.time()
-    hits = [t for t in _RATE.get(bucket, []) if now - t < 60]
-    if len(hits) >= RATE_LIMIT:
-        _RATE[bucket] = hits
-        return False
-    hits.append(now)
-    _RATE[bucket] = hits
-    return True
-
-# --- end protection layer ---------------------------------------------------
-
-def _load_api_key():
-    """API key from LV_BOT_API_KEY, else from a local .lv_api_key file, else a
-    freshly generated one (written to .lv_api_key so it survives restarts)."""
-    key = os.environ.get("LV_BOT_API_KEY", "").strip()
-    if key:
-        return key, "env"
-    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".lv_api_key")
-    try:
-        if os.path.exists(path):
-            key = open(path, "r", encoding="utf-8").read().strip()
-            if key:
-                return key, "file"
-    except Exception:
-        pass
-    key = secrets.token_hex(24)
-    try:
-        with open(path, "w", encoding="utf-8") as fh:
-            fh.write(key)
-        os.chmod(path, 0o600)
-    except Exception:
-        pass
-    return key, "generated"
-
-
-BOT_API_KEY, BOT_API_KEY_SOURCE = _load_api_key()
-SITE_NAME = os.environ.get("LV_SITE_NAME", "MyScripts")
-APP_VERSION = "2.0.0"
+BOT_API_KEY = "c5b90e6b9565b603b1119aa4c28f5f1194a87553e1012a8d"
+SITE_NAME = "MyScripts"
 DATA_FILE = os.environ.get("LV_DATA_FILE", "/tmp/lvdata.json")
 
 app = FastAPI(title=SITE_NAME)
@@ -185,57 +97,8 @@ def base_url(request):
     return str(request.base_url).rstrip("/")
 
 
-LOADER_TEMPLATE = """script_key = KEYLIT
-local url = URLLIT
-local okGet, body = pcall(function() return game:HttpGet(url) end)
-if not okGet then
-    warn("luavault: download failed")
-    return
-end
-if type(body) ~= "string" or #body < 32 then
-    warn("luavault: empty response")
-    return
-end
-local chunk, parseError = loadstring(body)
-if not chunk then
-    warn("luavault: " .. tostring(parseError))
-    return
-end
-local okRun, runError = pcall(chunk)
-if not okRun then
-    warn("luavault: " .. tostring(runError))
-end
-"""
-
-
-def lua_quote(text):
-    out = ['"']
-    for ch in str(text):
-        if ch == '"':
-            out.append('\\"')
-        elif ch == "\\":
-            out.append("\\\\")
-        elif ch == "\n":
-            out.append("\\n")
-        else:
-            out.append(ch)
-    out.append('"')
-    return "".join(out)
-
-
-def build_loader_source(key, url):
-    return (LOADER_TEMPLATE
-            .replace("KEYLIT", lua_quote(key))
-            .replace("URLLIT", lua_quote(url)))
-
-
 def make_loadstring(slug, request):
-    """Template shown to the owner: the real value is the encrypted loader that
-    /api/loader?key=<KEY> returns for a specific licence key."""
-    return ('-- give the customer their own encrypted loader:\n'
-            '-- GET %s/api/loader?key=<KEY>   (returns a letters-only Lua blob)\n'
-            'loadstring(game:HttpGet("%s/api/loader?key=<KEY>"))()'
-            % (base_url(request), base_url(request)))
+    return 'loadstring(game:HttpGet("%s/raw/%s"))()' % (base_url(request), slug)
 
 
 def public_key_info(record):
@@ -256,7 +119,6 @@ def public_key_info(record):
         "activations": record.get("activations", 0),
         "script_key": record["key"],
         "loader_url": "/api/raw?key=" + record["key"],
-        "loader_endpoint": "/api/loader?key=" + record["key"],
         "trial": bool(record.get("trial")),
     }
 
@@ -297,25 +159,105 @@ def _hwid_admit(record, hwid_hash):
 
 @app.get("/")
 def root():
-    return {
-        "ok": True,
-        "site": SITE_NAME,
-        "version": APP_VERSION,
-        "protection": {
-            "enabled": PROTECT_AVAILABLE,
-            "strict": PROTECT_STRICT,
-            "key_bound": True,
-            "decoys": DECOYS,
-            "public_raw": PUBLIC_RAW,
-            "error": PROTECT_ERROR,
-        },
-    }
+    return {"ok": True, "site": SITE_NAME}
 
 
 @app.get("/health")
 def health():
-    return {"ok": True, "site": SITE_NAME, "version": APP_VERSION,
-            "protected": PROTECT_AVAILABLE}
+    return {"ok": True, "site": SITE_NAME}
+
+
+_LV_ALPHA = "abcdefghijklmnop"
+
+
+def _lv_seed(key, hwid_hash):
+    m = ("lvenc1|" + str(key or "") + "|" + str(hwid_hash or "")).encode("utf-8", "ignore")
+    return (int(hashlib.sha256(m).hexdigest()[:8], 16) | 1) & 0xFFFFFFFF
+
+
+def _lv_xs_bytes(data, seed):
+    st = seed & 0xFFFFFFFF
+    out = bytearray(len(data))
+    for i in range(len(data)):
+        st ^= (st << 13) & 0xFFFFFFFF
+        st ^= st >> 17
+        st ^= (st << 5) & 0xFFFFFFFF
+        st &= 0xFFFFFFFF
+        out[i] = data[i] ^ (((st >> 16) ^ (st >> 8)) & 0xFF)
+    return bytes(out)
+
+
+def _lv_letters(data):
+    a = _LV_ALPHA
+    return "".join(a[b >> 4] + a[b & 15] for b in data)
+
+
+def _lv_expr(n):
+    if n <= 0:
+        return "(one-one)"
+    terms = []
+    bit = 0
+    nn = int(n)
+    while nn:
+        if nn & 1:
+            if bit == 0:
+                terms.append('#"a"')
+            elif bit == 1:
+                terms.append("two")
+            else:
+                terms.append('Pw[#"' + ("a" * bit) + '"]')
+        nn >>= 1
+        bit += 1
+    if len(terms) == 1:
+        return terms[0]
+    return "(" + "+".join(terms) + ")"
+
+
+_LV_STUB = """local one=#"a"
+local two=one+one
+local Pw={}Pw[one]=two
+for i=two,#"__A32__" do Pw[i]=Pw[i-one]*two end
+local chr=string.char
+local btt=_G["bit"..chr(__C51__)..chr(__C50__)]
+local bx=btt.bxor
+local ls=btt.lshift
+local rs=btt.rshift
+local sub=string.sub
+local alpha="abcdefghijklmnop"
+local lut={}
+for i=one,#alpha do lut[sub(alpha,i,i)]=i-one end
+local st=__SEED__
+local blob="__BLOB__"
+local out={}
+local n=#blob
+for i=one,n,two do
+st=bx(st,ls(st,__S13__))
+st=bx(st,rs(st,__S17__))
+st=bx(st,ls(st,__S5__))
+local b=lut[sub(blob,i,i)]*__M16__+lut[sub(blob,i+one,i+one)]
+out[#out+one]=chr(bx(b,(bx(rs(st,__S16__),rs(st,__S8__))%__M256__)))
+end
+local f=loadstring(table.concat(out))
+if f then f() else warn("luavault: loadstring failed") end
+"""
+
+
+def _lv_encrypt(code, key, hwid_hash):
+    seed = _lv_seed(key, hwid_hash)
+    enc = _lv_xs_bytes(str(code or "").encode("utf-8"), seed)
+    return (_LV_STUB
+        .replace("__SEED__", _lv_expr(seed))
+        .replace("__BLOB__", _lv_letters(enc))
+        .replace("__S13__", _lv_expr(13))
+        .replace("__S17__", _lv_expr(17))
+        .replace("__S5__", _lv_expr(5))
+        .replace("__M16__", _lv_expr(16))
+        .replace("__S16__", _lv_expr(16))
+        .replace("__S8__", _lv_expr(8))
+        .replace("__M256__", _lv_expr(256))
+        .replace("__C51__", _lv_expr(51))
+        .replace("__C50__", _lv_expr(50))
+        .replace("__A32__", "a" * 32))
 
 
 @app.get("/api/raw")
@@ -324,8 +266,6 @@ def api_raw(key: str = "", hwid: str = "", exec: str = ""):
         return PlainTextResponse(warn_lua(msg), headers={"Cache-Control": "no-store"})
 
     key = str(key or "").strip().upper()
-    if not rate_ok("raw:" + (key or "anon")):
-        return fail("luavault: too many requests, slow down")
     hwid_hash = str(hwid or "").strip().lower()
     if not key:
         return fail("luavault: invalid key")
@@ -342,8 +282,6 @@ def api_raw(key: str = "", hwid: str = "", exec: str = ""):
         _slug, script = find_script(record["slug"])
         if script is None:
             return fail("luavault: invalid key")
-        slug = record["slug"]
-        plain = script["code"]
         if hwid_hash:
             if len(hwid_hash) != 64 or any(c not in "0123456789abcdef" for c in hwid_hash):
                 return fail("luavault: invalid request")
@@ -355,91 +293,25 @@ def api_raw(key: str = "", hwid: str = "", exec: str = ""):
                     return fail("luavault: HWID mismatch")
             record["activations"] = int(record.get("activations", 0) or 0) + 1
             save_all()
-        payload = protect_script(plain, slug, key)
-        if payload is None:
-            return fail("luavault: script could not be protected, contact the owner")
-        return PlainTextResponse(payload, headers={
-            "Cache-Control": "no-store",
-            "X-LuaVault-Protected": "1" if PROTECT_AVAILABLE else "0",
-        })
-
-
-@app.get("/api/loader", response_class=PlainTextResponse)
-def api_loader(request: Request, key: str = "", hwid: str = "", exec: str = ""):
-    """Returns an ENCRYPTED bootstrap (letters-only Lua) for one licence key.
-
-    The pasted script contains no readable URL, slug or key: it decrypts itself,
-    sets the global `script_key` and pulls the key-bound payload from /api/raw.
-    """
-    def fail(msg):
-        return PlainTextResponse(warn_lua(msg), headers={"Cache-Control": "no-store"})
-
-    key = str(key or "").strip().upper()
-    if not key:
-        return fail("luavault: invalid key")
-    if not rate_ok("loader:" + key):
-        return fail("luavault: too many requests, slow down")
-    if not PROTECT_AVAILABLE:
-        return fail("luavault: protection layer not installed on the server")
-
-    with _LOCK:
-        record = KEYS_DB.get(key)
-        if record is None:
-            return fail("luavault: invalid key")
-        if record.get("blacklisted") or key in BLACKLIST:
-            return fail("luavault: key blacklisted")
-        if key_expired(record):
-            return fail("luavault: key expired")
-        if not record.get("redeemed_by") and not record.get("trial"):
-            return fail("luavault: key not activated, redeem it first")
-        _slug, script = find_script(record["slug"])
-        if script is None:
-            return fail("luavault: invalid key")
-        slug = record["slug"]
-
-    query = "/api/raw?key=" + urllib.parse.quote(key)
-    query += "&exec=" + urllib.parse.quote(str(exec or "loader"))
-    hwid = str(hwid or "").strip().lower()
-    if hwid:
-        if len(hwid) != 64 or any(c not in "0123456789abcdef" for c in hwid):
-            return fail("luavault: invalid request")
-        query += "&hwid=" + hwid
-    url = base_url(request) + query
-
-    src = build_loader_source(key, url)
-    try:
-        payload, _seed = protect_source(src, "loader", seed=stable_seed("loader|" + key),
-                                        decoys=DECOYS)
-    except Exception as exc:
-        return fail("luavault: cannot build loader (%s)" % exc)
-    return PlainTextResponse(payload, headers={
-        "Cache-Control": "no-store",
-        "X-LuaVault-Loader": "1",
-    })
-
-
-def stable_seed(text):
-    return int(hashlib.sha256(str(text).encode("utf-8")).hexdigest()[:8], 16) % 65536
+        try:
+            _body = _lv_encrypt(script["code"], key, record.get("hwid_hash") or hwid_hash)
+        except Exception:
+            _body = script["code"]
+        return PlainTextResponse(_body, headers={"Cache-Control": "no-store"})
 
 
 @app.get("/raw/{slug}", response_class=PlainTextResponse)
 def raw_script(slug: str):
-    """Unauthenticated endpoint: anyone who knows the slug gets the script, so it
-    now serves a *protected* payload and can be disabled with LV_PUBLIC_RAW=0."""
-    if not PUBLIC_RAW:
-        return PlainTextResponse(warn_lua("luavault: this endpoint is disabled"),
-                                 headers={"Cache-Control": "no-store"})
-    slug, script = find_script(slug)
+    _slug, script = find_script(slug)
     if script is None:
         return PlainTextResponse(warn_lua("luavault: invalid script"), headers={"Cache-Control": "no-store"})
     with _LOCK:
         script["views"] = int(script.get("views", 0) or 0) + 1
-        plain = script["code"]
-    payload = protect_script(plain, slug, None)
-    if payload is None:
-        return PlainTextResponse(warn_lua("luavault: script could not be protected"),
-                                 headers={"Cache-Control": "no-store"})
-    return PlainTextResponse(payload, headers={"Cache-Control": "no-store"})
+    try:
+        _body = _lv_encrypt(script["code"], _slug, "")
+    except Exception:
+        _body = script["code"]
+    return PlainTextResponse(_body, headers={"Cache-Control": "no-store"})
 
 
 @app.post("/api/upload", dependencies=[Depends(require_api_key)])
@@ -451,18 +323,6 @@ def api_upload(payload: dict = Body(...), request: Request = None):
     if custom and not all(c.isalnum() or c in "-_" for c in custom):
         raise HTTPException(status_code=400, detail="Invalid slug")
     slug = custom or "".join(secrets.choice(string.ascii_lowercase + string.digits) for _ in range(8))
-    protection = {"available": PROTECT_AVAILABLE, "ok": False, "error": PROTECT_ERROR}
-    if PROTECT_AVAILABLE:
-        try:
-            preview, _seed = protect_source(code, slug, seed=1, decoys=DECOYS)
-            protection = {"available": True, "ok": True, "error": "",
-                          "payload_bytes": len(preview),
-                          "source_bytes": len(code.encode("utf-8"))}
-        except Exception as exc:
-            protection = {"available": True, "ok": False, "error": str(exc)}
-            if PROTECT_STRICT:
-                raise HTTPException(status_code=400,
-                                    detail="Script cannot be protected: %s" % exc)
     with _LOCK:
         existing = SCRIPTS.get(slug)
         if existing is not None and str(existing.get("owner_id")) != owner_id:
@@ -473,7 +333,6 @@ def api_upload(payload: dict = Body(...), request: Request = None):
         "ok": True,
         "slug": slug,
         "name": name,
-        "protection": protection,
         "raw_url": "%s/raw/%s" % (base_url(request), slug),
         "loadstring": make_loadstring(slug, request),
         "views": 0,
@@ -786,27 +645,3 @@ def api_set_webhook(payload: dict = Body(...)):
         WEBHOOK["url"] = url
         save_all()
     return {"ok": True}
-
-
-@app.post("/api/protect", dependencies=[Depends(require_api_key)])
-def api_protect(payload: dict = Body(...)):
-    """Protect a snippet without storing it. body: {code, seed?, bind?}"""
-    code = str(payload.get("code") or "")
-    if not code.strip():
-        raise HTTPException(status_code=400, detail="Empty code")
-    if not PROTECT_AVAILABLE:
-        raise HTTPException(status_code=503, detail="Protection layer not installed: " + PROTECT_ERROR)
-    seed = payload.get("seed")
-    try:
-        seed = int(seed) % 65536 if seed is not None else None
-    except Exception:
-        seed = None
-    bind = payload.get("bind")
-    try:
-        out, used_seed = protect_source(code, str(payload.get("name") or "snippet"),
-                                        seed=seed, bind=(str(bind) if bind else None),
-                                        decoys=int(payload.get("decoys") or DECOYS))
-    except Exception as exc:
-        raise HTTPException(status_code=400, detail="Cannot protect: %s" % exc)
-    return {"ok": True, "seed": used_seed, "bytes": len(out),
-            "key_bound": bool(bind), "payload": out}
