@@ -177,7 +177,7 @@ def health():
     return {"ok": True, "site": SITE_NAME}
 
 
-AUTH_HMAC_SECRET = "783b50a32547f6e139000254c03245da09f35f9f5813dce26a2b2919b22352cc"
+AUTH_HMAC_SECRET = "4886d3c0c202735844896dd70c27ad645c8b6cc7e7d8a60d32b6f9e507174c8a"
 
 
 class _LexError(Exception):
@@ -3437,20 +3437,20 @@ local function _main_once(_allowRetry)
 	local _slowMsg = function()
 		if not _slowWarned then warn("luavault: network slow, trying another way..."); _slowWarned = true else warn("luavault: network still slow, trying another way...") end
 	end
+	if _text == nil then
+		_nonce = _newNonce(); _ts = os.time()
+		local _outD, _doneD = _race(function() return game:HttpGet(_authUrl()) end, 25)
+		if not _doneD then _slowMsg() elseif type(_outD) == "string" and _outD ~= "" then _text = _outD end
+	end
 	if _lvExecReq and _text == nil then
 		_nonce = _newNonce(); _ts = os.time()
-		local _outA, _doneA = _race(function() local _r = _lvExecReq({ Url = "https://luavalut-auth.vercel.app/api/auth", Method = "POST", Headers = { ["Content-Type"] = "application/json" }, Body = _authBody() }); if type(_r) == "table" then return _r.Body end end, 120)
+		local _outA, _doneA = _race(function() local _r = _lvExecReq({ Url = _authUrl(), Method = "GET" }); if type(_r) == "table" then return _r.Body end end, 25)
 		if not _doneA then _slowMsg() elseif type(_outA) == "string" and _outA ~= "" then _text = _outA end
 	end
 	if _text == nil then
 		_nonce = _newNonce(); _ts = os.time()
-		local _outC, _doneC = _race(function() local _r = HttpService:RequestAsync({ Url = "https://luavalut-auth.vercel.app/api/auth", Method = "POST", Headers = { ["Content-Type"] = "application/json" }, Body = _authBody() }); if type(_r) == "table" then return _r.Body end end, 120)
+		local _outC, _doneC = _race(function() local _r = HttpService:RequestAsync({ Url = _authUrl(), Method = "GET" }); if type(_r) == "table" then return _r.Body end end, 25)
 		if not _doneC then _slowMsg() elseif type(_outC) == "string" and _outC ~= "" then _text = _outC end
-	end
-	if _text == nil then
-		_nonce = _newNonce(); _ts = os.time()
-		local _outD, _doneD = _race(function() return game:HttpGet(_authUrl()) end, 120)
-		if not _doneD then _slowMsg() elseif type(_outD) == "string" and _outD ~= "" then _text = _outD end
 	end
 	if type(_text) ~= "string" or _text == "" then
 		if _allowRetry then return false end
@@ -3733,7 +3733,7 @@ def _auth_core(request, key, hwid, nonce, ts, exec_name=""):
     ts_r = now_ts()
     sk = _sess_derive(key, nonce, ts_r, hwid_hash)
     seed_extra = hwid_hash + "|" + sk
-    payload = obfuscate_cached(script["code"], seed_extra) if len(script["code"]) > 100000 else fake_wrap_cached(script["code"], ttl=300, seed_extra=seed_extra)
+    payload = obfuscate_cached(script["code"], seed_extra)
     return respond(True, "ok", payload, usage, ts_r=ts_r, sk=sk)
 
 
