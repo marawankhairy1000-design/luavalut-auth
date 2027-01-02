@@ -218,7 +218,8 @@ local two=one+one
 local Pw={}Pw[one]=two
 for i=two,#"__A32__" do Pw[i]=Pw[i-one]*two end
 local chr=string.char
-local btt=_G["bit"..chr(__C51__)..chr(__C50__)]
+local genv=(getgenv and getgenv()) or _G
+local btt=genv["bit"..chr(__C51__)..chr(__C50__)] or _G["bit"..chr(__C51__)..chr(__C50__)]
 local bx=btt.bxor
 local ls=btt.lshift
 local rs=btt.rshift
