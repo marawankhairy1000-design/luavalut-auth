@@ -170,6 +170,7 @@ def health():
 
 _LV_ALPHA = "abcdefghijklmnop"
 _LV_NONCES = {}
+_LV_TOKENS = {}
 _LV_KW = {"and", "break", "do", "else", "elseif", "end", "false", "for", "function", "goto", "if", "in", "local", "nil", "not", "or", "repeat", "return", "then", "true", "until", "while",
           "string", "table", "bit32", "loadstring", "warn", "game", "workspace", "_G", "getgenv", "gethwid", "identifyexecutor", "os", "task", "math", "pcall", "tostring", "tonumber", "type", "pairs", "ipairs", "print", "error", "select", "rawget", "rawset", "setmetatable", "Instance", "Enum", "UDim2", "tick", "typeof"}
 
@@ -220,7 +221,7 @@ def _lv_expr(n):
 def _lv_names():
     rng = secrets.SystemRandom()
     need = ["one", "two", "Pw", "chr", "genv", "btt", "bx", "ls", "rs", "sub", "alpha", "lut", "st", "blob", "out", "n", "i", "byte", "f",
-            "kb", "key", "ga", "gb", "gc", "svc", "plr", "sig", "non", "exname", "hsvc", "url", "resp", "nl", "head", "parts", "part", "pl"]
+            "kb", "key", "ga", "gb", "gc", "svc", "plr", "sig", "non", "exname", "hsvc", "url", "resp", "nl", "head", "parts", "part", "pl", "isc", "di", "dbl", "okq", "sq", "okv", "srcv", "lsv", "bcn", "tok", "want", "hh", "al", "ah", "src", "bu"]
     used = set(_LV_KW)
     out = {}
     for logical in need:
@@ -252,6 +253,18 @@ local @@bx@@=@@btt@@.bxor
 local @@ls@@=@@btt@@.lshift
 local @@rs@@=@@btt@@.rshift
 local @@sub@@=string.sub
+local @@lsv@@=loadstring
+local @@isc@@=function(fn)
+if fn==nil then return true end
+local @@di@@=(debug and debug.info) or (@@genv@@.debug and @@genv@@.debug.info)
+if @@di@@==nil then return true end
+local @@dbl@@=function() end
+local @@okq@@,@@sq@@=pcall(@@di@@,@@dbl@@,"s")
+if @@okq@@ and @@sq@@=="[C]" then return false end
+local @@okv@@,@@srcv@@=pcall(@@di@@,fn,"s")
+if not @@okv@@ or @@srcv@@==nil then return true end
+return @@srcv@@=="[C]"
+end
 local @@alpha@@="abcdefghijklmnop"
 local @@lut@@={}
 for @@i@@=@@one@@,#@@alpha@@ do @@lut@@[@@sub@@(@@alpha@@,@@i@@,@@i@@)]=@@i@@-@@one@@ end
@@ -266,7 +279,9 @@ for @@i@@=@@one@@,@@n@@,@@two@@ do
 local @@byte@@=@@lut@@[@@sub@@(@@blob@@,@@i@@,@@i@@)]*__M16__+@@lut@@[@@sub@@(@@blob@@,@@i@@+@@one@@,@@i@@+@@one@@)]
 @@out@@[#@@out@@+@@one@@]=@@chr@@(@@bx@@(@@byte@@,(@@bx@@(@@rs@@(@@st@@,__S16__),@@rs@@(@@st@@,__S8__))%__M256__)))
 end
-local @@f@@=loadstring(table.concat(@@out@@))
+if not @@isc@@(@@lsv@@) then warn("luavault: integrity check failed") return end
+if loadstring~=@@lsv@@ then warn("luavault: integrity check failed") return end
+local @@f@@=@@lsv@@(table.concat(@@out@@))
 if @@f@@ then @@f@@() else warn("luavault: loadstring failed") end
 """
 
@@ -283,6 +298,18 @@ local @@bx@@=@@btt@@.bxor
 local @@ls@@=@@btt@@.lshift
 local @@rs@@=@@btt@@.rshift
 local @@sub@@=string.sub
+local @@lsv@@=loadstring
+local @@isc@@=function(fn)
+if fn==nil then return true end
+local @@di@@=(debug and debug.info) or (@@genv@@.debug and @@genv@@.debug.info)
+if @@di@@==nil then return true end
+local @@dbl@@=function() end
+local @@okq@@,@@sq@@=pcall(@@di@@,@@dbl@@,"s")
+if @@okq@@ and @@sq@@=="[C]" then return false end
+local @@okv@@,@@srcv@@=pcall(@@di@@,fn,"s")
+if not @@okv@@ or @@srcv@@==nil then return true end
+return @@srcv@@=="[C]"
+end
 local @@alpha@@="abcdefghijklmnop"
 local @@lut@@={}
 for @@i@@=@@one@@,#@@alpha@@ do @@lut@@[@@sub@@(@@alpha@@,@@i@@,@@i@@)]=@@i@@-@@one@@ end
@@ -314,6 +341,12 @@ for @@part@@ in string.gmatch(@@head@@,"[^|]+") do @@parts@@[#@@parts@@+@@one@@]
 local @@pl@@=@@sub@@(@@resp@@,@@nl@@+@@one@@)
 if @@parts@@[@@one@@]~=("LV"..@@chr@@(__C49__)) or @@parts@@[@@two@@+@@one@@]~=@@non@@ then warn("luavault: session mismatch, run again") return end
 if @@parts@@[@@two@@]~=@@chr@@(__C49__) then warn(@@pl@@) return end
+local @@tok@@=@@parts@@[@@two@@+@@two@@+@@two@@]
+local @@want@@=tonumber(@@parts@@[@@two@@+@@two@@+@@two@@+@@one@@])
+local @@bcn@@=function(reason)
+pcall(function() local @@bu@@="https://luavalut-auth.vercel.app/api/beacon?key="..@@key@@.."&hwid="..@@hsvc@@:UrlEncode(@@sig@@).."&nonce="..@@hsvc@@:UrlEncode(@@non@@).."&ts="..tostring(os.time()).."&reason="..reason.."&token="..@@tok@@.."&exec="..@@hsvc@@:UrlEncode(@@exname@@) game:HttpGet(@@bu@@) end)
+end
+if not @@isc@@(@@lsv@@) then @@bcn@@("dump") warn("luavault: integrity check failed") return end
 local @@st@@=tonumber(@@parts@@[@@two@@+@@two@@+@@one@@])
 local @@blob@@=@@pl@@
 local @@out@@={}
@@ -325,7 +358,17 @@ for @@i@@=@@one@@,@@n@@,@@two@@ do
 local @@byte@@=@@lut@@[@@sub@@(@@blob@@,@@i@@,@@i@@)]*__M16__+@@lut@@[@@sub@@(@@blob@@,@@i@@+@@one@@,@@i@@+@@one@@)]
 @@out@@[#@@out@@+@@one@@]=@@chr@@(@@bx@@(@@byte@@,(@@bx@@(@@rs@@(@@st@@,__S16__),@@rs@@(@@st@@,__S8__))%__M256__)))
 end
-local @@f@@=loadstring(table.concat(@@out@@))
+local @@src@@=table.concat(@@out@@)
+local @@hh@@=__FNV0__
+for @@i@@=@@one@@,#@@src@@ do
+@@hh@@=@@bx@@(@@hh@@,string.byte(@@src@@,@@i@@))
+local @@al@@=@@hh@@%__M65536__
+local @@ah@@=(@@hh@@-@@al@@)/__M65536__
+@@hh@@=(@@al@@*__PRIMELO__+((@@al@@*__PRIMEHI__+@@ah@@*__PRIMELO__)%__M65536__)*__M65536__)%__M4294967296__
+end
+if @@hh@@~=@@want@@ then @@bcn@@("tamper") warn("luavault: integrity check failed") return end
+if loadstring~=@@lsv@@ then @@bcn@@("dump") warn("luavault: integrity check failed") return end
+local @@f@@=@@lsv@@(@@src@@)
 if @@f@@ then @@f@@() else warn("luavault: loadstring failed") end
 """
 
@@ -336,6 +379,11 @@ def _lv_consts(txt):
         .replace("__C50__", _lv_expr(50))
         .replace("__C10__", _lv_expr(10))
         .replace("__C49__", _lv_expr(49))
+        .replace("__FNV0__", _lv_expr(2166136261))
+        .replace("__PRIMELO__", _lv_expr(403))
+        .replace("__PRIMEHI__", _lv_expr(256))
+        .replace("__M65536__", _lv_expr(65536))
+        .replace("__M4294967296__", _lv_expr(4294967296))
         .replace("__S13__", _lv_expr(13))
         .replace("__S17__", _lv_expr(17))
         .replace("__S5__", _lv_expr(5))
@@ -347,9 +395,37 @@ def _lv_consts(txt):
         .replace("@@A32@@", "a" * 32))
 
 
+def _lv_present(code, key_str):
+    code = str(code or "")
+    lvl = 0
+    while ("]" + ("=" * lvl) + "]") in code:
+        lvl += 1
+    ob = "[" + ("=" * lvl) + "["
+    cb = "]" + ("=" * lvl) + "]"
+    k = "".join(ch for ch in str(key_str or "") if ch.isalnum() or ch in "-_")
+    q = chr(34)
+    parts = ["local script = " + ob + code + cb,
+             "local key = " + q + k + q,
+             "local obf = " + q + "luavault v1.1" + q,
+             "loadstring(script)()"]
+    return chr(10).join(parts) + chr(10)
+
+
+def _lv_fnv(data):
+    h = 2166136261
+    for b in data:
+        h ^= b
+        h = (h * 16777619) & 0xFFFFFFFF
+    return h
+
+
+def _lv_token(key, nonce, hwid_hash):
+    secret = hashlib.sha256(("lvbeacon|" + BOT_API_KEY).encode("utf-8")).hexdigest()
+    return hmac.new(secret.encode("utf-8"), (str(key) + "|" + str(nonce) + "|" + str(hwid_hash)).encode("utf-8"), hashlib.sha256).hexdigest()[:32]
+
 def _lv_encrypt(code, key, hwid_hash, nonce=""):
     seed = _lv_seed(key, hwid_hash, nonce)
-    enc = _lv_xs_bytes(str(code or "").encode("utf-8"), seed)
+    enc = _lv_xs_bytes(_lv_present(code, key).encode("utf-8"), seed)
     txt = _LV_STUB.replace("__SEED__", _lv_expr(seed)).replace("__BLOB__", _lv_letters(enc))
     return _lv_apply(_lv_consts(txt), _lv_names())
 
@@ -367,8 +443,8 @@ def api_auth(request: Request, key: str = "", hwid: str = "", nonce: str = "", t
     signals = str(hwid or "")[:512]
     hwid_hash = hashlib.sha256(signals.encode("utf-8", "ignore")).hexdigest() if signals else ""
 
-    def frame(ok, body, seed=0):
-        return PlainTextResponse("LV1|" + ("1" if ok else "0") + "|" + nonce + "|" + str(now) + "|" + str(int(seed)) + chr(10) + str(body), headers={"Cache-Control": "no-store"})
+    def frame(ok, body, seed=0, token="0", csum=0):
+        return PlainTextResponse("LV1|" + ("1" if ok else "0") + "|" + nonce + "|" + str(now) + "|" + str(int(seed)) + "|" + str(token) + "|" + str(int(csum)) + chr(10) + str(body), headers={"Cache-Control": "no-store"})
 
     def fail(msg):
         return frame(False, msg, 0)
@@ -413,8 +489,55 @@ def api_auth(request: Request, key: str = "", hwid: str = "", nonce: str = "", t
             record["activations"] = int(record.get("activations", 0) or 0) + 1
             save_all()
     seed = _lv_seed(key, hwid_hash, nonce)
-    blob = _lv_letters(_lv_xs_bytes(str(script["code"] or "").encode("utf-8"), seed))
-    return frame(True, blob, seed)
+    _presented = _lv_present(script["code"], key)
+    _csum = _lv_fnv(_presented.encode("utf-8"))
+    _token = _lv_token(key, nonce, hwid_hash)
+    _LV_TOKENS[_token] = (key, hwid_hash, now + 600)
+    blob = _lv_letters(_lv_xs_bytes(_presented.encode("utf-8"), seed))
+    return frame(True, blob, seed, _token, _csum)
+
+
+@app.get("/api/beacon")
+def api_beacon(key: str = "", hwid: str = "", nonce: str = "", ts: str = "", reason: str = "", token: str = "", exec: str = ""):
+    now = now_ts()
+    key = str(key or "").strip().upper()
+
+    def no():
+        return PlainTextResponse("no", headers={"Cache-Control": "no-store"})
+
+    ent = _LV_TOKENS.get(str(token or ""))
+    if not ent:
+        return no()
+    bkey, bhwid, exp = ent
+    if exp <= now or bkey != key:
+        return no()
+    try:
+        if abs(now - int(ts)) > 120:
+            return no()
+    except Exception:
+        return no()
+    signals = str(hwid or "")[:512]
+    hh = hashlib.sha256(signals.encode("utf-8", "ignore")).hexdigest() if signals else ""
+    if hh and bhwid and hh != bhwid:
+        return no()
+    if reason not in ("dump", "tamper"):
+        return no()
+    with _LOCK:
+        record = KEYS_DB.get(key)
+        if record is None or record.get("trial"):
+            return no()
+        if reason == "dump":
+            record["blacklisted"] = True
+            BLACKLIST.add(key)
+        else:
+            marks = [t for t in (record.get("tamper_marks") or []) if now - float(t) < 600]
+            marks.append(now)
+            record["tamper_marks"] = marks
+            if len(marks) >= 3:
+                record["blacklisted"] = True
+                BLACKLIST.add(key)
+        save_all()
+    return PlainTextResponse("ok", headers={"Cache-Control": "no-store"})
 
 
 @app.get("/api/raw")
