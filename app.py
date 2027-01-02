@@ -21,6 +21,7 @@ DATA_FILE = os.environ.get("LV_DATA_FILE", "/tmp/lvdata.json")
 app = FastAPI(title=SITE_NAME)
 _LOCK = threading.RLock()
 KEYS_DB = {}
+NOTICES = []
 SCRIPTS = {}
 BLACKLIST = set()
 BOT_STATE = {}
@@ -39,6 +40,7 @@ def save_all():
             "blacklist": sorted(BLACKLIST),
             "bot_state": BOT_STATE,
             "webhook": WEBHOOK,
+            "notices": NOTICES,
         }
         with open(DATA_FILE, "w", encoding="utf-8") as f:
             json.dump(data, f)
@@ -54,6 +56,7 @@ def load_all():
         SCRIPTS.update(data.get("scripts") or {})
         KEYS_DB.update(data.get("keys") or {})
         BLACKLIST.update(data.get("blacklist") or [])
+        NOTICES.extend(data.get("notices") or [])
         BOT_STATE = data.get("bot_state") or {}
         WEBHOOK = data.get("webhook") or {"url": ""}
     except Exception:
@@ -2755,7 +2758,7 @@ def _lv_enc1(data, seed):
 
 
 def _lv_enc_bytes(data, seed):
-    return _lv_enc1(_lv_enc1(_lv_enc1(bytes(data), seed), _lv_seed2(seed)), _lv_seed2(_lv_seed2(seed)))
+    return _lv_enc1(_lv_enc1(_lv_enc1(_lv_enc1(bytes(data), seed), _lv_seed2(seed)), _lv_seed2(_lv_seed2(seed))), _lv_seed2(_lv_seed2(_lv_seed2(seed))))
 
 
 def _lv_letters(data):
@@ -2788,7 +2791,7 @@ def _lv_names():
     rng = secrets.SystemRandom()
     need = ["one", "two", "Pw", "chr", "genv", "btt", "bx", "ls", "rs", "sub", "alpha", "lut", "st", "blob", "out", "n", "i", "byte", "f",
             "kb", "key", "ga", "gb", "gc", "svc", "plr", "sig", "non", "exname", "hsvc", "url", "resp", "nl", "head", "parts", "part", "pl", "isc", "di", "dbl", "okq", "sq", "okv", "srcv", "lsv", "bcn", "tok", "want", "hh", "al", "ah", "src", "bu",
-            "cat", "bor", "mul", "decp", "decs", "s2f", "seed", "seedb", "tsd", "ssd", "ss", "oo", "tbl", "sd", "st2", "pc", "pp", "c", "posb", "r", "ad", "x", "p", "aa", "bb", "bl", "bh", "ll", "mid", "fn", "reason", "fnv0", "pml", "pmh", "sta", "st2a", "pca", "ppa", "stb", "st2b", "pcb", "ppb", "bi", "gi", "gu", "oki", "inf", "oku", "ups", "stc", "st2c", "pcc", "ppc", "seedc",
+            "cat", "bor", "mul", "decp", "decs", "s2f", "seed", "seedb", "tsd", "ssd", "ss", "oo", "tbl", "sd", "st2", "pc", "pp", "c", "posb", "r", "ad", "x", "p", "aa", "bb", "bl", "bh", "ll", "mid", "fn", "reason", "fnv0", "pml", "pmh", "sta", "st2a", "pca", "ppa", "stb", "st2b", "pcb", "ppb", "bi", "gi", "gu", "oki", "inf", "oku", "ups", "stc", "st2c", "pcc", "ppc", "seedc", "std", "st2d", "pcd", "ppd", "seedd", "hi", "lo", "n97",
             "m16", "m256", "m64k", "m32", "c61", "c29", "c17", "c73", "cinv", "c7", "c8", "s3", "s4", "s5", "s8", "s13", "s16", "s17", "s24", "lcgm", "lcgt", "m257",
             "strblk", "strwconn", "strwbad", "strwsess", "strwload", "strsvc", "strana", "strply", "strauth", "strbcnu", "strunk", "ptbl", "lcglo", "lcghi", "s2lo", "s2hi"]
     used = set(_LV_KW)
@@ -2934,91 +2937,119 @@ local @@strwload@@=@@decs@@("__STRWLOAD__")
 local @@seed@@=__SEED__
 local @@seedb@@=@@s2f@@(@@seed@@)
 local @@blob@@="__BLOB__"
+local @@n97@@=__C97__
 local @@seedc@@=@@s2f@@(@@seedb@@)
+local @@seedd@@=@@s2f@@(@@seedc@@)
+local @@std@@=@@seedd@@
+local @@st2d@@=@@bx@@(@@seedd@@,__C9E__)
+local @@pcd@@=@@bx@@(@@seedd@@//@@Pw@@[#"aaaaaaaaaaaaa"],__C90__)%@@m256@@
+local @@ppd@@=@@bx@@(@@seedd@@//@@Pw@@[#"aaaaaaaaaaaaaaaaaaaaa"],__C53__)%@@m256@@
 local @@stc@@=@@seedc@@
 local @@st2c@@=@@bx@@(@@seedc@@,__C9E__)
-local @@pcc@@=@@bx@@(@@rs@@(@@seedc@@,@@s13@@),__C90__)%@@m256@@
-local @@ppc@@=@@bx@@(@@rs@@(@@seedc@@,__S21__),__C53__)%@@m256@@
+local @@pcc@@=@@bx@@(@@seedc@@//@@Pw@@[#"aaaaaaaaaaaaa"],__C90__)%@@m256@@
+local @@ppc@@=@@bx@@(@@seedc@@//@@Pw@@[#"aaaaaaaaaaaaaaaaaaaaa"],__C53__)%@@m256@@
 local @@sta@@=@@seedb@@
 local @@st2a@@=@@bx@@(@@seedb@@,__C9E__)
-local @@pca@@=@@bx@@(@@rs@@(@@seedb@@,@@s13@@),__C90__)%@@m256@@
-local @@ppa@@=@@bx@@(@@rs@@(@@seedb@@,__S21__),__C53__)%@@m256@@
+local @@pca@@=@@bx@@(@@seedb@@//@@Pw@@[#"aaaaaaaaaaaaa"],__C90__)%@@m256@@
+local @@ppa@@=@@bx@@(@@seedb@@//@@Pw@@[#"aaaaaaaaaaaaaaaaaaaaa"],__C53__)%@@m256@@
 local @@stb@@=@@seed@@
 local @@st2b@@=@@bx@@(@@seed@@,__C9E__)
-local @@pcb@@=@@bx@@(@@rs@@(@@seed@@,@@s13@@),__C90__)%@@m256@@
-local @@ppb@@=@@bx@@(@@rs@@(@@seed@@,__S21__),__C53__)%@@m256@@
+local @@pcb@@=@@bx@@(@@seed@@//@@Pw@@[#"aaaaaaaaaaaaa"],__C90__)%@@m256@@
+local @@ppb@@=@@bx@@(@@seed@@//@@Pw@@[#"aaaaaaaaaaaaaaaaaaaaa"],__C53__)%@@m256@@
 local @@out@@={}
 local @@bi@@=@@one@@
 for @@i@@=@@one@@,#@@blob@@,@@two@@ do
-local @@c@@=@@lut@@[@@sub@@(@@blob@@,@@i@@,@@i@@)]*@@m16@@+@@lut@@[@@sub@@(@@blob@@,@@i@@+@@one@@,@@i@@+@@one@@)]
-@@stc@@=@@bx@@(@@stc@@,@@ls@@(@@stc@@,@@s13@@))
-@@stc@@=@@bx@@(@@stc@@,@@rs@@(@@stc@@,@@s17@@))
-@@stc@@=@@bx@@(@@stc@@,@@ls@@(@@stc@@,@@s5@@))
+local @@hi@@,@@lo@@=string.byte(@@blob@@,@@i@@,@@i@@+@@one@@)
+local @@c@@=(@@hi@@-@@n97@@)*@@m16@@+(@@lo@@-@@n97@@)
+@@std@@=@@bx@@(@@std@@,(@@std@@*@@Pw@@[#"aaaaaaaaaaaaa"])%@@m32@@)
+@@std@@=@@bx@@(@@std@@,@@std@@//@@Pw@@[#"aaaaaaaaaaaaaaaaa"])
+@@std@@=@@bx@@(@@std@@,(@@std@@*@@Pw@@[#"aaaaa"])%@@m32@@)
+local @@al@@=@@st2d@@%@@m64k@@
+local @@ah@@=(@@st2d@@-@@al@@)/@@m64k@@
+@@st2d@@=(@@al@@*@@lcglo@@+((@@al@@*@@lcghi@@+@@ah@@*@@lcglo@@)%@@m64k@@)*@@m64k@@)%@@m32@@
+@@st2d@@=(@@st2d@@+@@lcgt@@+@@pcd@@*@@m257@@)%@@m32@@
+@@st2d@@=@@bx@@(@@st2d@@,@@std@@//@@m64k@@)
+@@st2d@@=@@bx@@(@@st2d@@,(@@st2d@@*@@Pw@@[#"aaaaaaaaaaaaa"])%@@m32@@)
+@@st2d@@=@@bx@@(@@st2d@@,@@st2d@@//@@Pw@@[#"aaaaaaaaaaaaaaaaa"])
+@@st2d@@=@@bx@@(@@st2d@@,(@@pcd@@*@@Pw@@[#"aaaaaaaa"])%@@m32@@)
+local @@kb@@=@@bx@@(@@bx@@(@@std@@//@@m64k@@,@@std@@//@@m256@@),@@bx@@(@@st2d@@//@@Pw@@[#"aaaaaaaaaaaaaaaaaaaaaaaa"],@@st2d@@//@@Pw@@[#"aaa"]))%@@m256@@
+local @@posb@@=(@@bi@@*@@c61@@+@@bi@@//@@m16@@+@@ppd@@)%@@m256@@
+local @@r@@=(@@bi@@%@@c7@@)+@@one@@
+local @@ad@@=(@@pcd@@*@@c29@@+@@c17@@)%@@m256@@
+local @@x@@=@@bx@@(@@c@@,@@ppd@@)
+@@x@@=(@@x@@-@@ad@@)%@@m256@@
+@@x@@=((@@x@@//@@Pw@@[@@r@@])+(@@x@@*@@Pw@@[@@s8@@-@@r@@])%@@m256@@)%@@m256@@
+@@x@@=((@@x@@-@@c73@@)*@@cinv@@)%@@m256@@
+local @@p@@=@@bx@@(@@bx@@(@@x@@,@@kb@@),@@posb@@)%@@m256@@
+@@ppd@@=@@p@@
+@@pcd@@=@@c@@
+@@c@@=@@p@@
+@@stc@@=@@bx@@(@@stc@@,(@@stc@@*@@Pw@@[#"aaaaaaaaaaaaa"])%@@m32@@)
+@@stc@@=@@bx@@(@@stc@@,@@stc@@//@@Pw@@[#"aaaaaaaaaaaaaaaaa"])
+@@stc@@=@@bx@@(@@stc@@,(@@stc@@*@@Pw@@[#"aaaaa"])%@@m32@@)
 local @@al@@=@@st2c@@%@@m64k@@
 local @@ah@@=(@@st2c@@-@@al@@)/@@m64k@@
 @@st2c@@=(@@al@@*@@lcglo@@+((@@al@@*@@lcghi@@+@@ah@@*@@lcglo@@)%@@m64k@@)*@@m64k@@)%@@m32@@
 @@st2c@@=(@@st2c@@+@@lcgt@@+@@pcc@@*@@m257@@)%@@m32@@
-@@st2c@@=@@bx@@(@@st2c@@,@@rs@@(@@stc@@,@@s16@@))
-@@st2c@@=@@bx@@(@@st2c@@,@@ls@@(@@st2c@@,@@s13@@))
-@@st2c@@=@@bx@@(@@st2c@@,@@rs@@(@@st2c@@,@@s17@@))
-@@st2c@@=@@bx@@(@@st2c@@,@@ls@@(@@pcc@@,@@s8@@))
-local @@kb@@=@@bx@@(@@bx@@(@@rs@@(@@stc@@,@@s16@@),@@rs@@(@@stc@@,@@s8@@)),@@bx@@(@@rs@@(@@st2c@@,@@s24@@),@@rs@@(@@st2c@@,@@s3@@)))%@@m256@@
-local @@posb@@=(@@bi@@*@@c61@@+@@rs@@(@@bi@@,@@s4@@)+@@ppc@@)%@@m256@@
+@@st2c@@=@@bx@@(@@st2c@@,@@stc@@//@@m64k@@)
+@@st2c@@=@@bx@@(@@st2c@@,(@@st2c@@*@@Pw@@[#"aaaaaaaaaaaaa"])%@@m32@@)
+@@st2c@@=@@bx@@(@@st2c@@,@@st2c@@//@@Pw@@[#"aaaaaaaaaaaaaaaaa"])
+@@st2c@@=@@bx@@(@@st2c@@,(@@pcc@@*@@Pw@@[#"aaaaaaaa"])%@@m32@@)
+local @@kb@@=@@bx@@(@@bx@@(@@stc@@//@@m64k@@,@@stc@@//@@m256@@),@@bx@@(@@st2c@@//@@Pw@@[#"aaaaaaaaaaaaaaaaaaaaaaaa"],@@st2c@@//@@Pw@@[#"aaa"]))%@@m256@@
+local @@posb@@=(@@bi@@*@@c61@@+@@bi@@//@@m16@@+@@ppc@@)%@@m256@@
 local @@r@@=(@@bi@@%@@c7@@)+@@one@@
 local @@ad@@=(@@pcc@@*@@c29@@+@@c17@@)%@@m256@@
 local @@x@@=@@bx@@(@@c@@,@@ppc@@)
 @@x@@=(@@x@@-@@ad@@)%@@m256@@
-@@x@@=@@bor@@(@@rs@@(@@x@@,@@r@@),@@ls@@(@@x@@,@@c8@@-@@r@@))%@@m256@@
+@@x@@=((@@x@@//@@Pw@@[@@r@@])+(@@x@@*@@Pw@@[@@s8@@-@@r@@])%@@m256@@)%@@m256@@
 @@x@@=((@@x@@-@@c73@@)*@@cinv@@)%@@m256@@
 local @@p@@=@@bx@@(@@bx@@(@@x@@,@@kb@@),@@posb@@)%@@m256@@
 @@ppc@@=@@p@@
 @@pcc@@=@@c@@
 @@c@@=@@p@@
-@@sta@@=@@bx@@(@@sta@@,@@ls@@(@@sta@@,@@s13@@))
-@@sta@@=@@bx@@(@@sta@@,@@rs@@(@@sta@@,@@s17@@))
-@@sta@@=@@bx@@(@@sta@@,@@ls@@(@@sta@@,@@s5@@))
+@@sta@@=@@bx@@(@@sta@@,(@@sta@@*@@Pw@@[#"aaaaaaaaaaaaa"])%@@m32@@)
+@@sta@@=@@bx@@(@@sta@@,@@sta@@//@@Pw@@[#"aaaaaaaaaaaaaaaaa"])
+@@sta@@=@@bx@@(@@sta@@,(@@sta@@*@@Pw@@[#"aaaaa"])%@@m32@@)
 local @@al@@=@@st2a@@%@@m64k@@
 local @@ah@@=(@@st2a@@-@@al@@)/@@m64k@@
 @@st2a@@=(@@al@@*@@lcglo@@+((@@al@@*@@lcghi@@+@@ah@@*@@lcglo@@)%@@m64k@@)*@@m64k@@)%@@m32@@
 @@st2a@@=(@@st2a@@+@@lcgt@@+@@pca@@*@@m257@@)%@@m32@@
-@@st2a@@=@@bx@@(@@st2a@@,@@rs@@(@@sta@@,@@s16@@))
-@@st2a@@=@@bx@@(@@st2a@@,@@ls@@(@@st2a@@,@@s13@@))
-@@st2a@@=@@bx@@(@@st2a@@,@@rs@@(@@st2a@@,@@s17@@))
-@@st2a@@=@@bx@@(@@st2a@@,@@ls@@(@@pca@@,@@s8@@))
-local @@kb@@=@@bx@@(@@bx@@(@@rs@@(@@sta@@,@@s16@@),@@rs@@(@@sta@@,@@s8@@)),@@bx@@(@@rs@@(@@st2a@@,@@s24@@),@@rs@@(@@st2a@@,@@s3@@)))%@@m256@@
-local @@posb@@=(@@bi@@*@@c61@@+@@rs@@(@@bi@@,@@s4@@)+@@ppa@@)%@@m256@@
+@@st2a@@=@@bx@@(@@st2a@@,@@sta@@//@@m64k@@)
+@@st2a@@=@@bx@@(@@st2a@@,(@@st2a@@*@@Pw@@[#"aaaaaaaaaaaaa"])%@@m32@@)
+@@st2a@@=@@bx@@(@@st2a@@,@@st2a@@//@@Pw@@[#"aaaaaaaaaaaaaaaaa"])
+@@st2a@@=@@bx@@(@@st2a@@,(@@pca@@*@@Pw@@[#"aaaaaaaa"])%@@m32@@)
+local @@kb@@=@@bx@@(@@bx@@(@@sta@@//@@m64k@@,@@sta@@//@@m256@@),@@bx@@(@@st2a@@//@@Pw@@[#"aaaaaaaaaaaaaaaaaaaaaaaa"],@@st2a@@//@@Pw@@[#"aaa"]))%@@m256@@
+local @@posb@@=(@@bi@@*@@c61@@+@@bi@@//@@m16@@+@@ppa@@)%@@m256@@
 local @@r@@=(@@bi@@%@@c7@@)+@@one@@
 local @@ad@@=(@@pca@@*@@c29@@+@@c17@@)%@@m256@@
 local @@x@@=@@bx@@(@@c@@,@@ppa@@)
 @@x@@=(@@x@@-@@ad@@)%@@m256@@
-@@x@@=@@bor@@(@@rs@@(@@x@@,@@r@@),@@ls@@(@@x@@,@@c8@@-@@r@@))%@@m256@@
+@@x@@=((@@x@@//@@Pw@@[@@r@@])+(@@x@@*@@Pw@@[@@s8@@-@@r@@])%@@m256@@)%@@m256@@
 @@x@@=((@@x@@-@@c73@@)*@@cinv@@)%@@m256@@
 local @@p@@=@@bx@@(@@bx@@(@@x@@,@@kb@@),@@posb@@)%@@m256@@
 @@ppa@@=@@p@@
 @@pca@@=@@c@@
 @@c@@=@@p@@
-@@stb@@=@@bx@@(@@stb@@,@@ls@@(@@stb@@,@@s13@@))
-@@stb@@=@@bx@@(@@stb@@,@@rs@@(@@stb@@,@@s17@@))
-@@stb@@=@@bx@@(@@stb@@,@@ls@@(@@stb@@,@@s5@@))
+@@stb@@=@@bx@@(@@stb@@,(@@stb@@*@@Pw@@[#"aaaaaaaaaaaaa"])%@@m32@@)
+@@stb@@=@@bx@@(@@stb@@,@@stb@@//@@Pw@@[#"aaaaaaaaaaaaaaaaa"])
+@@stb@@=@@bx@@(@@stb@@,(@@stb@@*@@Pw@@[#"aaaaa"])%@@m32@@)
 local @@al@@=@@st2b@@%@@m64k@@
 local @@ah@@=(@@st2b@@-@@al@@)/@@m64k@@
 @@st2b@@=(@@al@@*@@lcglo@@+((@@al@@*@@lcghi@@+@@ah@@*@@lcglo@@)%@@m64k@@)*@@m64k@@)%@@m32@@
 @@st2b@@=(@@st2b@@+@@lcgt@@+@@pcb@@*@@m257@@)%@@m32@@
-@@st2b@@=@@bx@@(@@st2b@@,@@rs@@(@@stb@@,@@s16@@))
-@@st2b@@=@@bx@@(@@st2b@@,@@ls@@(@@st2b@@,@@s13@@))
-@@st2b@@=@@bx@@(@@st2b@@,@@rs@@(@@st2b@@,@@s17@@))
-@@st2b@@=@@bx@@(@@st2b@@,@@ls@@(@@pcb@@,@@s8@@))
-local @@kb@@=@@bx@@(@@bx@@(@@rs@@(@@stb@@,@@s16@@),@@rs@@(@@stb@@,@@s8@@)),@@bx@@(@@rs@@(@@st2b@@,@@s24@@),@@rs@@(@@st2b@@,@@s3@@)))%@@m256@@
-local @@posb@@=(@@bi@@*@@c61@@+@@rs@@(@@bi@@,@@s4@@)+@@ppb@@)%@@m256@@
+@@st2b@@=@@bx@@(@@st2b@@,@@stb@@//@@m64k@@)
+@@st2b@@=@@bx@@(@@st2b@@,(@@st2b@@*@@Pw@@[#"aaaaaaaaaaaaa"])%@@m32@@)
+@@st2b@@=@@bx@@(@@st2b@@,@@st2b@@//@@Pw@@[#"aaaaaaaaaaaaaaaaa"])
+@@st2b@@=@@bx@@(@@st2b@@,(@@pcb@@*@@Pw@@[#"aaaaaaaa"])%@@m32@@)
+local @@kb@@=@@bx@@(@@bx@@(@@stb@@//@@m64k@@,@@stb@@//@@m256@@),@@bx@@(@@st2b@@//@@Pw@@[#"aaaaaaaaaaaaaaaaaaaaaaaa"],@@st2b@@//@@Pw@@[#"aaa"]))%@@m256@@
+local @@posb@@=(@@bi@@*@@c61@@+@@bi@@//@@m16@@+@@ppb@@)%@@m256@@
 local @@r@@=(@@bi@@%@@c7@@)+@@one@@
 local @@ad@@=(@@pcb@@*@@c29@@+@@c17@@)%@@m256@@
 local @@x@@=@@bx@@(@@c@@,@@ppb@@)
 @@x@@=(@@x@@-@@ad@@)%@@m256@@
-@@x@@=@@bor@@(@@rs@@(@@x@@,@@r@@),@@ls@@(@@x@@,@@c8@@-@@r@@))%@@m256@@
+@@x@@=((@@x@@//@@Pw@@[@@r@@])+(@@x@@*@@Pw@@[@@s8@@-@@r@@])%@@m256@@)%@@m256@@
 @@x@@=((@@x@@-@@c73@@)*@@cinv@@)%@@m256@@
 local @@p@@=@@bx@@(@@bx@@(@@x@@,@@kb@@),@@posb@@)%@@m256@@
-@@ppb@@=@@p@@
-@@pcb@@=@@c@@
 @@ppb@@=@@p@@
 @@pcb@@=@@c@@
 @@out@@[@@bi@@]=@@chr@@(@@p@@)
@@ -3199,92 +3230,120 @@ pcall(function() local @@bu@@=@@strbcnu@@..@@key@@.."&hwid="..@@hsvc@@:UrlEncode
 end
 if not @@isc@@(@@lsv@@) then @@bcn@@("dump") warn(@@strblk@@) return end
 local @@seedb@@=@@s2f@@(@@seed@@)
+local @@n97@@=__C97__
 local @@seedc@@=@@s2f@@(@@seedb@@)
+local @@seedd@@=@@s2f@@(@@seedc@@)
+local @@std@@=@@seedd@@
+local @@st2d@@=@@bx@@(@@seedd@@,__C9E__)
+local @@pcd@@=@@bx@@(@@seedd@@//@@Pw@@[#"aaaaaaaaaaaaa"],__C90__)%@@m256@@
+local @@ppd@@=@@bx@@(@@seedd@@//@@Pw@@[#"aaaaaaaaaaaaaaaaaaaaa"],__C53__)%@@m256@@
 local @@stc@@=@@seedc@@
 local @@st2c@@=@@bx@@(@@seedc@@,__C9E__)
-local @@pcc@@=@@bx@@(@@rs@@(@@seedc@@,@@s13@@),__C90__)%@@m256@@
-local @@ppc@@=@@bx@@(@@rs@@(@@seedc@@,__S21__),__C53__)%@@m256@@
+local @@pcc@@=@@bx@@(@@seedc@@//@@Pw@@[#"aaaaaaaaaaaaa"],__C90__)%@@m256@@
+local @@ppc@@=@@bx@@(@@seedc@@//@@Pw@@[#"aaaaaaaaaaaaaaaaaaaaa"],__C53__)%@@m256@@
 local @@sta@@=@@seedb@@
 local @@st2a@@=@@bx@@(@@seedb@@,__C9E__)
-local @@pca@@=@@bx@@(@@rs@@(@@seedb@@,@@s13@@),__C90__)%@@m256@@
-local @@ppa@@=@@bx@@(@@rs@@(@@seedb@@,__S21__),__C53__)%@@m256@@
+local @@pca@@=@@bx@@(@@seedb@@//@@Pw@@[#"aaaaaaaaaaaaa"],__C90__)%@@m256@@
+local @@ppa@@=@@bx@@(@@seedb@@//@@Pw@@[#"aaaaaaaaaaaaaaaaaaaaa"],__C53__)%@@m256@@
 local @@stb@@=@@seed@@
 local @@st2b@@=@@bx@@(@@seed@@,__C9E__)
-local @@pcb@@=@@bx@@(@@rs@@(@@seed@@,@@s13@@),__C90__)%@@m256@@
-local @@ppb@@=@@bx@@(@@rs@@(@@seed@@,__S21__),__C53__)%@@m256@@
+local @@pcb@@=@@bx@@(@@seed@@//@@Pw@@[#"aaaaaaaaaaaaa"],__C90__)%@@m256@@
+local @@ppb@@=@@bx@@(@@seed@@//@@Pw@@[#"aaaaaaaaaaaaaaaaaaaaa"],__C53__)%@@m256@@
 local @@out@@={}
 local @@hh@@=@@fnv0@@
 local @@bi@@=@@one@@
 for @@i@@=@@one@@,#@@pl@@,@@two@@ do
-local @@c@@=@@lut@@[@@sub@@(@@pl@@,@@i@@,@@i@@)]*@@m16@@+@@lut@@[@@sub@@(@@pl@@,@@i@@+@@one@@,@@i@@+@@one@@)]
-@@stc@@=@@bx@@(@@stc@@,@@ls@@(@@stc@@,@@s13@@))
-@@stc@@=@@bx@@(@@stc@@,@@rs@@(@@stc@@,@@s17@@))
-@@stc@@=@@bx@@(@@stc@@,@@ls@@(@@stc@@,@@s5@@))
+local @@hi@@,@@lo@@=string.byte(@@pl@@,@@i@@,@@i@@+@@one@@)
+local @@c@@=(@@hi@@-@@n97@@)*@@m16@@+(@@lo@@-@@n97@@)
+@@std@@=@@bx@@(@@std@@,(@@std@@*@@Pw@@[#"aaaaaaaaaaaaa"])%@@m32@@)
+@@std@@=@@bx@@(@@std@@,@@std@@//@@Pw@@[#"aaaaaaaaaaaaaaaaa"])
+@@std@@=@@bx@@(@@std@@,(@@std@@*@@Pw@@[#"aaaaa"])%@@m32@@)
+local @@al@@=@@st2d@@%@@m64k@@
+local @@ah@@=(@@st2d@@-@@al@@)/@@m64k@@
+@@st2d@@=(@@al@@*@@lcglo@@+((@@al@@*@@lcghi@@+@@ah@@*@@lcglo@@)%@@m64k@@)*@@m64k@@)%@@m32@@
+@@st2d@@=(@@st2d@@+@@lcgt@@+@@pcd@@*@@m257@@)%@@m32@@
+@@st2d@@=@@bx@@(@@st2d@@,@@std@@//@@m64k@@)
+@@st2d@@=@@bx@@(@@st2d@@,(@@st2d@@*@@Pw@@[#"aaaaaaaaaaaaa"])%@@m32@@)
+@@st2d@@=@@bx@@(@@st2d@@,@@st2d@@//@@Pw@@[#"aaaaaaaaaaaaaaaaa"])
+@@st2d@@=@@bx@@(@@st2d@@,(@@pcd@@*@@Pw@@[#"aaaaaaaa"])%@@m32@@)
+local @@kb@@=@@bx@@(@@bx@@(@@std@@//@@m64k@@,@@std@@//@@m256@@),@@bx@@(@@st2d@@//@@Pw@@[#"aaaaaaaaaaaaaaaaaaaaaaaa"],@@st2d@@//@@Pw@@[#"aaa"]))%@@m256@@
+local @@posb@@=(@@bi@@*@@c61@@+@@bi@@//@@m16@@+@@ppd@@)%@@m256@@
+local @@r@@=(@@bi@@%@@c7@@)+@@one@@
+local @@ad@@=(@@pcd@@*@@c29@@+@@c17@@)%@@m256@@
+local @@x@@=@@bx@@(@@c@@,@@ppd@@)
+@@x@@=(@@x@@-@@ad@@)%@@m256@@
+@@x@@=((@@x@@//@@Pw@@[@@r@@])+(@@x@@*@@Pw@@[@@s8@@-@@r@@])%@@m256@@)%@@m256@@
+@@x@@=((@@x@@-@@c73@@)*@@cinv@@)%@@m256@@
+local @@p@@=@@bx@@(@@bx@@(@@x@@,@@kb@@),@@posb@@)%@@m256@@
+@@ppd@@=@@p@@
+@@pcd@@=@@c@@
+@@c@@=@@p@@
+@@stc@@=@@bx@@(@@stc@@,(@@stc@@*@@Pw@@[#"aaaaaaaaaaaaa"])%@@m32@@)
+@@stc@@=@@bx@@(@@stc@@,@@stc@@//@@Pw@@[#"aaaaaaaaaaaaaaaaa"])
+@@stc@@=@@bx@@(@@stc@@,(@@stc@@*@@Pw@@[#"aaaaa"])%@@m32@@)
 local @@al@@=@@st2c@@%@@m64k@@
 local @@ah@@=(@@st2c@@-@@al@@)/@@m64k@@
 @@st2c@@=(@@al@@*@@lcglo@@+((@@al@@*@@lcghi@@+@@ah@@*@@lcglo@@)%@@m64k@@)*@@m64k@@)%@@m32@@
 @@st2c@@=(@@st2c@@+@@lcgt@@+@@pcc@@*@@m257@@)%@@m32@@
-@@st2c@@=@@bx@@(@@st2c@@,@@rs@@(@@stc@@,@@s16@@))
-@@st2c@@=@@bx@@(@@st2c@@,@@ls@@(@@st2c@@,@@s13@@))
-@@st2c@@=@@bx@@(@@st2c@@,@@rs@@(@@st2c@@,@@s17@@))
-@@st2c@@=@@bx@@(@@st2c@@,@@ls@@(@@pcc@@,@@s8@@))
-local @@kb@@=@@bx@@(@@bx@@(@@rs@@(@@stc@@,@@s16@@),@@rs@@(@@stc@@,@@s8@@)),@@bx@@(@@rs@@(@@st2c@@,@@s24@@),@@rs@@(@@st2c@@,@@s3@@)))%@@m256@@
-local @@posb@@=(@@bi@@*@@c61@@+@@rs@@(@@bi@@,@@s4@@)+@@ppc@@)%@@m256@@
+@@st2c@@=@@bx@@(@@st2c@@,@@stc@@//@@m64k@@)
+@@st2c@@=@@bx@@(@@st2c@@,(@@st2c@@*@@Pw@@[#"aaaaaaaaaaaaa"])%@@m32@@)
+@@st2c@@=@@bx@@(@@st2c@@,@@st2c@@//@@Pw@@[#"aaaaaaaaaaaaaaaaa"])
+@@st2c@@=@@bx@@(@@st2c@@,(@@pcc@@*@@Pw@@[#"aaaaaaaa"])%@@m32@@)
+local @@kb@@=@@bx@@(@@bx@@(@@stc@@//@@m64k@@,@@stc@@//@@m256@@),@@bx@@(@@st2c@@//@@Pw@@[#"aaaaaaaaaaaaaaaaaaaaaaaa"],@@st2c@@//@@Pw@@[#"aaa"]))%@@m256@@
+local @@posb@@=(@@bi@@*@@c61@@+@@bi@@//@@m16@@+@@ppc@@)%@@m256@@
 local @@r@@=(@@bi@@%@@c7@@)+@@one@@
 local @@ad@@=(@@pcc@@*@@c29@@+@@c17@@)%@@m256@@
 local @@x@@=@@bx@@(@@c@@,@@ppc@@)
 @@x@@=(@@x@@-@@ad@@)%@@m256@@
-@@x@@=@@bor@@(@@rs@@(@@x@@,@@r@@),@@ls@@(@@x@@,@@c8@@-@@r@@))%@@m256@@
+@@x@@=((@@x@@//@@Pw@@[@@r@@])+(@@x@@*@@Pw@@[@@s8@@-@@r@@])%@@m256@@)%@@m256@@
 @@x@@=((@@x@@-@@c73@@)*@@cinv@@)%@@m256@@
 local @@p@@=@@bx@@(@@bx@@(@@x@@,@@kb@@),@@posb@@)%@@m256@@
 @@ppc@@=@@p@@
 @@pcc@@=@@c@@
 @@c@@=@@p@@
-@@sta@@=@@bx@@(@@sta@@,@@ls@@(@@sta@@,@@s13@@))
-@@sta@@=@@bx@@(@@sta@@,@@rs@@(@@sta@@,@@s17@@))
-@@sta@@=@@bx@@(@@sta@@,@@ls@@(@@sta@@,@@s5@@))
+@@sta@@=@@bx@@(@@sta@@,(@@sta@@*@@Pw@@[#"aaaaaaaaaaaaa"])%@@m32@@)
+@@sta@@=@@bx@@(@@sta@@,@@sta@@//@@Pw@@[#"aaaaaaaaaaaaaaaaa"])
+@@sta@@=@@bx@@(@@sta@@,(@@sta@@*@@Pw@@[#"aaaaa"])%@@m32@@)
 local @@al@@=@@st2a@@%@@m64k@@
 local @@ah@@=(@@st2a@@-@@al@@)/@@m64k@@
 @@st2a@@=(@@al@@*@@lcglo@@+((@@al@@*@@lcghi@@+@@ah@@*@@lcglo@@)%@@m64k@@)*@@m64k@@)%@@m32@@
 @@st2a@@=(@@st2a@@+@@lcgt@@+@@pca@@*@@m257@@)%@@m32@@
-@@st2a@@=@@bx@@(@@st2a@@,@@rs@@(@@sta@@,@@s16@@))
-@@st2a@@=@@bx@@(@@st2a@@,@@ls@@(@@st2a@@,@@s13@@))
-@@st2a@@=@@bx@@(@@st2a@@,@@rs@@(@@st2a@@,@@s17@@))
-@@st2a@@=@@bx@@(@@st2a@@,@@ls@@(@@pca@@,@@s8@@))
-local @@kb@@=@@bx@@(@@bx@@(@@rs@@(@@sta@@,@@s16@@),@@rs@@(@@sta@@,@@s8@@)),@@bx@@(@@rs@@(@@st2a@@,@@s24@@),@@rs@@(@@st2a@@,@@s3@@)))%@@m256@@
-local @@posb@@=(@@bi@@*@@c61@@+@@rs@@(@@bi@@,@@s4@@)+@@ppa@@)%@@m256@@
+@@st2a@@=@@bx@@(@@st2a@@,@@sta@@//@@m64k@@)
+@@st2a@@=@@bx@@(@@st2a@@,(@@st2a@@*@@Pw@@[#"aaaaaaaaaaaaa"])%@@m32@@)
+@@st2a@@=@@bx@@(@@st2a@@,@@st2a@@//@@Pw@@[#"aaaaaaaaaaaaaaaaa"])
+@@st2a@@=@@bx@@(@@st2a@@,(@@pca@@*@@Pw@@[#"aaaaaaaa"])%@@m32@@)
+local @@kb@@=@@bx@@(@@bx@@(@@sta@@//@@m64k@@,@@sta@@//@@m256@@),@@bx@@(@@st2a@@//@@Pw@@[#"aaaaaaaaaaaaaaaaaaaaaaaa"],@@st2a@@//@@Pw@@[#"aaa"]))%@@m256@@
+local @@posb@@=(@@bi@@*@@c61@@+@@bi@@//@@m16@@+@@ppa@@)%@@m256@@
 local @@r@@=(@@bi@@%@@c7@@)+@@one@@
 local @@ad@@=(@@pca@@*@@c29@@+@@c17@@)%@@m256@@
 local @@x@@=@@bx@@(@@c@@,@@ppa@@)
 @@x@@=(@@x@@-@@ad@@)%@@m256@@
-@@x@@=@@bor@@(@@rs@@(@@x@@,@@r@@),@@ls@@(@@x@@,@@c8@@-@@r@@))%@@m256@@
+@@x@@=((@@x@@//@@Pw@@[@@r@@])+(@@x@@*@@Pw@@[@@s8@@-@@r@@])%@@m256@@)%@@m256@@
 @@x@@=((@@x@@-@@c73@@)*@@cinv@@)%@@m256@@
 local @@p@@=@@bx@@(@@bx@@(@@x@@,@@kb@@),@@posb@@)%@@m256@@
 @@ppa@@=@@p@@
 @@pca@@=@@c@@
 @@c@@=@@p@@
-@@stb@@=@@bx@@(@@stb@@,@@ls@@(@@stb@@,@@s13@@))
-@@stb@@=@@bx@@(@@stb@@,@@rs@@(@@stb@@,@@s17@@))
-@@stb@@=@@bx@@(@@stb@@,@@ls@@(@@stb@@,@@s5@@))
+@@stb@@=@@bx@@(@@stb@@,(@@stb@@*@@Pw@@[#"aaaaaaaaaaaaa"])%@@m32@@)
+@@stb@@=@@bx@@(@@stb@@,@@stb@@//@@Pw@@[#"aaaaaaaaaaaaaaaaa"])
+@@stb@@=@@bx@@(@@stb@@,(@@stb@@*@@Pw@@[#"aaaaa"])%@@m32@@)
 local @@al@@=@@st2b@@%@@m64k@@
 local @@ah@@=(@@st2b@@-@@al@@)/@@m64k@@
 @@st2b@@=(@@al@@*@@lcglo@@+((@@al@@*@@lcghi@@+@@ah@@*@@lcglo@@)%@@m64k@@)*@@m64k@@)%@@m32@@
 @@st2b@@=(@@st2b@@+@@lcgt@@+@@pcb@@*@@m257@@)%@@m32@@
-@@st2b@@=@@bx@@(@@st2b@@,@@rs@@(@@stb@@,@@s16@@))
-@@st2b@@=@@bx@@(@@st2b@@,@@ls@@(@@st2b@@,@@s13@@))
-@@st2b@@=@@bx@@(@@st2b@@,@@rs@@(@@st2b@@,@@s17@@))
-@@st2b@@=@@bx@@(@@st2b@@,@@ls@@(@@pcb@@,@@s8@@))
-local @@kb@@=@@bx@@(@@bx@@(@@rs@@(@@stb@@,@@s16@@),@@rs@@(@@stb@@,@@s8@@)),@@bx@@(@@rs@@(@@st2b@@,@@s24@@),@@rs@@(@@st2b@@,@@s3@@)))%@@m256@@
-local @@posb@@=(@@bi@@*@@c61@@+@@rs@@(@@bi@@,@@s4@@)+@@ppb@@)%@@m256@@
+@@st2b@@=@@bx@@(@@st2b@@,@@stb@@//@@m64k@@)
+@@st2b@@=@@bx@@(@@st2b@@,(@@st2b@@*@@Pw@@[#"aaaaaaaaaaaaa"])%@@m32@@)
+@@st2b@@=@@bx@@(@@st2b@@,@@st2b@@//@@Pw@@[#"aaaaaaaaaaaaaaaaa"])
+@@st2b@@=@@bx@@(@@st2b@@,(@@pcb@@*@@Pw@@[#"aaaaaaaa"])%@@m32@@)
+local @@kb@@=@@bx@@(@@bx@@(@@stb@@//@@m64k@@,@@stb@@//@@m256@@),@@bx@@(@@st2b@@//@@Pw@@[#"aaaaaaaaaaaaaaaaaaaaaaaa"],@@st2b@@//@@Pw@@[#"aaa"]))%@@m256@@
+local @@posb@@=(@@bi@@*@@c61@@+@@bi@@//@@m16@@+@@ppb@@)%@@m256@@
 local @@r@@=(@@bi@@%@@c7@@)+@@one@@
 local @@ad@@=(@@pcb@@*@@c29@@+@@c17@@)%@@m256@@
 local @@x@@=@@bx@@(@@c@@,@@ppb@@)
 @@x@@=(@@x@@-@@ad@@)%@@m256@@
-@@x@@=@@bor@@(@@rs@@(@@x@@,@@r@@),@@ls@@(@@x@@,@@c8@@-@@r@@))%@@m256@@
+@@x@@=((@@x@@//@@Pw@@[@@r@@])+(@@x@@*@@Pw@@[@@s8@@-@@r@@])%@@m256@@)%@@m256@@
 @@x@@=((@@x@@-@@c73@@)*@@cinv@@)%@@m256@@
 local @@p@@=@@bx@@(@@bx@@(@@x@@,@@kb@@),@@posb@@)%@@m256@@
-@@ppb@@=@@p@@
-@@pcb@@=@@c@@
 @@ppb@@=@@p@@
 @@pcb@@=@@c@@
 @@hh@@=@@bx@@(@@hh@@,@@p@@)
@@ -3309,6 +3368,7 @@ def _lv_consts(txt):
         .replace("__C51__", _lv_expr(51))
         .replace("__C50__", _lv_expr(50))
         .replace("__C10__", _lv_expr(10))
+        .replace("__C97__", _lv_expr(97))
         .replace("__C49__", _lv_expr(49))
         .replace("__FNV0__", _lv_expr(2166136261))
         .replace("__PRIMELO__", _lv_expr(403))
@@ -3512,91 +3572,119 @@ local @@ah@@=(@@seed@@-@@al@@)/@@m64k@@
 @@seed@@=@@bor@@(@@seed@@,@@one@@)
 local @@seedb@@=@@s2f@@(@@seed@@)
 local @@blob@@="__BLOB__"
+local @@n97@@=__C97__
 local @@seedc@@=@@s2f@@(@@seedb@@)
+local @@seedd@@=@@s2f@@(@@seedc@@)
+local @@std@@=@@seedd@@
+local @@st2d@@=@@bx@@(@@seedd@@,__C9E__)
+local @@pcd@@=@@bx@@(@@seedd@@//@@Pw@@[#"aaaaaaaaaaaaa"],__C90__)%@@m256@@
+local @@ppd@@=@@bx@@(@@seedd@@//@@Pw@@[#"aaaaaaaaaaaaaaaaaaaaa"],__C53__)%@@m256@@
 local @@stc@@=@@seedc@@
 local @@st2c@@=@@bx@@(@@seedc@@,__C9E__)
-local @@pcc@@=@@bx@@(@@rs@@(@@seedc@@,@@s13@@),__C90__)%@@m256@@
-local @@ppc@@=@@bx@@(@@rs@@(@@seedc@@,__S21__),__C53__)%@@m256@@
+local @@pcc@@=@@bx@@(@@seedc@@//@@Pw@@[#"aaaaaaaaaaaaa"],__C90__)%@@m256@@
+local @@ppc@@=@@bx@@(@@seedc@@//@@Pw@@[#"aaaaaaaaaaaaaaaaaaaaa"],__C53__)%@@m256@@
 local @@sta@@=@@seedb@@
 local @@st2a@@=@@bx@@(@@seedb@@,__C9E__)
-local @@pca@@=@@bx@@(@@rs@@(@@seedb@@,@@s13@@),__C90__)%@@m256@@
-local @@ppa@@=@@bx@@(@@rs@@(@@seedb@@,__S21__),__C53__)%@@m256@@
+local @@pca@@=@@bx@@(@@seedb@@//@@Pw@@[#"aaaaaaaaaaaaa"],__C90__)%@@m256@@
+local @@ppa@@=@@bx@@(@@seedb@@//@@Pw@@[#"aaaaaaaaaaaaaaaaaaaaa"],__C53__)%@@m256@@
 local @@stb@@=@@seed@@
 local @@st2b@@=@@bx@@(@@seed@@,__C9E__)
-local @@pcb@@=@@bx@@(@@rs@@(@@seed@@,@@s13@@),__C90__)%@@m256@@
-local @@ppb@@=@@bx@@(@@rs@@(@@seed@@,__S21__),__C53__)%@@m256@@
+local @@pcb@@=@@bx@@(@@seed@@//@@Pw@@[#"aaaaaaaaaaaaa"],__C90__)%@@m256@@
+local @@ppb@@=@@bx@@(@@seed@@//@@Pw@@[#"aaaaaaaaaaaaaaaaaaaaa"],__C53__)%@@m256@@
 local @@out@@={}
 local @@bi@@=@@one@@
 for @@i@@=@@one@@,#@@blob@@,@@two@@ do
-local @@c@@=@@lut@@[@@sub@@(@@blob@@,@@i@@,@@i@@)]*@@m16@@+@@lut@@[@@sub@@(@@blob@@,@@i@@+@@one@@,@@i@@+@@one@@)]
-@@stc@@=@@bx@@(@@stc@@,@@ls@@(@@stc@@,@@s13@@))
-@@stc@@=@@bx@@(@@stc@@,@@rs@@(@@stc@@,@@s17@@))
-@@stc@@=@@bx@@(@@stc@@,@@ls@@(@@stc@@,@@s5@@))
+local @@hi@@,@@lo@@=string.byte(@@blob@@,@@i@@,@@i@@+@@one@@)
+local @@c@@=(@@hi@@-@@n97@@)*@@m16@@+(@@lo@@-@@n97@@)
+@@std@@=@@bx@@(@@std@@,(@@std@@*@@Pw@@[#"aaaaaaaaaaaaa"])%@@m32@@)
+@@std@@=@@bx@@(@@std@@,@@std@@//@@Pw@@[#"aaaaaaaaaaaaaaaaa"])
+@@std@@=@@bx@@(@@std@@,(@@std@@*@@Pw@@[#"aaaaa"])%@@m32@@)
+local @@al@@=@@st2d@@%@@m64k@@
+local @@ah@@=(@@st2d@@-@@al@@)/@@m64k@@
+@@st2d@@=(@@al@@*@@lcglo@@+((@@al@@*@@lcghi@@+@@ah@@*@@lcglo@@)%@@m64k@@)*@@m64k@@)%@@m32@@
+@@st2d@@=(@@st2d@@+@@lcgt@@+@@pcd@@*@@m257@@)%@@m32@@
+@@st2d@@=@@bx@@(@@st2d@@,@@std@@//@@m64k@@)
+@@st2d@@=@@bx@@(@@st2d@@,(@@st2d@@*@@Pw@@[#"aaaaaaaaaaaaa"])%@@m32@@)
+@@st2d@@=@@bx@@(@@st2d@@,@@st2d@@//@@Pw@@[#"aaaaaaaaaaaaaaaaa"])
+@@st2d@@=@@bx@@(@@st2d@@,(@@pcd@@*@@Pw@@[#"aaaaaaaa"])%@@m32@@)
+local @@kb@@=@@bx@@(@@bx@@(@@std@@//@@m64k@@,@@std@@//@@m256@@),@@bx@@(@@st2d@@//@@Pw@@[#"aaaaaaaaaaaaaaaaaaaaaaaa"],@@st2d@@//@@Pw@@[#"aaa"]))%@@m256@@
+local @@posb@@=(@@bi@@*@@c61@@+@@bi@@//@@m16@@+@@ppd@@)%@@m256@@
+local @@r@@=(@@bi@@%@@c7@@)+@@one@@
+local @@ad@@=(@@pcd@@*@@c29@@+@@c17@@)%@@m256@@
+local @@x@@=@@bx@@(@@c@@,@@ppd@@)
+@@x@@=(@@x@@-@@ad@@)%@@m256@@
+@@x@@=((@@x@@//@@Pw@@[@@r@@])+(@@x@@*@@Pw@@[@@s8@@-@@r@@])%@@m256@@)%@@m256@@
+@@x@@=((@@x@@-@@c73@@)*@@cinv@@)%@@m256@@
+local @@p@@=@@bx@@(@@bx@@(@@x@@,@@kb@@),@@posb@@)%@@m256@@
+@@ppd@@=@@p@@
+@@pcd@@=@@c@@
+@@c@@=@@p@@
+@@stc@@=@@bx@@(@@stc@@,(@@stc@@*@@Pw@@[#"aaaaaaaaaaaaa"])%@@m32@@)
+@@stc@@=@@bx@@(@@stc@@,@@stc@@//@@Pw@@[#"aaaaaaaaaaaaaaaaa"])
+@@stc@@=@@bx@@(@@stc@@,(@@stc@@*@@Pw@@[#"aaaaa"])%@@m32@@)
 local @@al@@=@@st2c@@%@@m64k@@
 local @@ah@@=(@@st2c@@-@@al@@)/@@m64k@@
 @@st2c@@=(@@al@@*@@lcglo@@+((@@al@@*@@lcghi@@+@@ah@@*@@lcglo@@)%@@m64k@@)*@@m64k@@)%@@m32@@
 @@st2c@@=(@@st2c@@+@@lcgt@@+@@pcc@@*@@m257@@)%@@m32@@
-@@st2c@@=@@bx@@(@@st2c@@,@@rs@@(@@stc@@,@@s16@@))
-@@st2c@@=@@bx@@(@@st2c@@,@@ls@@(@@st2c@@,@@s13@@))
-@@st2c@@=@@bx@@(@@st2c@@,@@rs@@(@@st2c@@,@@s17@@))
-@@st2c@@=@@bx@@(@@st2c@@,@@ls@@(@@pcc@@,@@s8@@))
-local @@kb@@=@@bx@@(@@bx@@(@@rs@@(@@stc@@,@@s16@@),@@rs@@(@@stc@@,@@s8@@)),@@bx@@(@@rs@@(@@st2c@@,@@s24@@),@@rs@@(@@st2c@@,@@s3@@)))%@@m256@@
-local @@posb@@=(@@bi@@*@@c61@@+@@rs@@(@@bi@@,@@s4@@)+@@ppc@@)%@@m256@@
+@@st2c@@=@@bx@@(@@st2c@@,@@stc@@//@@m64k@@)
+@@st2c@@=@@bx@@(@@st2c@@,(@@st2c@@*@@Pw@@[#"aaaaaaaaaaaaa"])%@@m32@@)
+@@st2c@@=@@bx@@(@@st2c@@,@@st2c@@//@@Pw@@[#"aaaaaaaaaaaaaaaaa"])
+@@st2c@@=@@bx@@(@@st2c@@,(@@pcc@@*@@Pw@@[#"aaaaaaaa"])%@@m32@@)
+local @@kb@@=@@bx@@(@@bx@@(@@stc@@//@@m64k@@,@@stc@@//@@m256@@),@@bx@@(@@st2c@@//@@Pw@@[#"aaaaaaaaaaaaaaaaaaaaaaaa"],@@st2c@@//@@Pw@@[#"aaa"]))%@@m256@@
+local @@posb@@=(@@bi@@*@@c61@@+@@bi@@//@@m16@@+@@ppc@@)%@@m256@@
 local @@r@@=(@@bi@@%@@c7@@)+@@one@@
 local @@ad@@=(@@pcc@@*@@c29@@+@@c17@@)%@@m256@@
 local @@x@@=@@bx@@(@@c@@,@@ppc@@)
 @@x@@=(@@x@@-@@ad@@)%@@m256@@
-@@x@@=@@bor@@(@@rs@@(@@x@@,@@r@@),@@ls@@(@@x@@,@@c8@@-@@r@@))%@@m256@@
+@@x@@=((@@x@@//@@Pw@@[@@r@@])+(@@x@@*@@Pw@@[@@s8@@-@@r@@])%@@m256@@)%@@m256@@
 @@x@@=((@@x@@-@@c73@@)*@@cinv@@)%@@m256@@
 local @@p@@=@@bx@@(@@bx@@(@@x@@,@@kb@@),@@posb@@)%@@m256@@
 @@ppc@@=@@p@@
 @@pcc@@=@@c@@
 @@c@@=@@p@@
-@@sta@@=@@bx@@(@@sta@@,@@ls@@(@@sta@@,@@s13@@))
-@@sta@@=@@bx@@(@@sta@@,@@rs@@(@@sta@@,@@s17@@))
-@@sta@@=@@bx@@(@@sta@@,@@ls@@(@@sta@@,@@s5@@))
+@@sta@@=@@bx@@(@@sta@@,(@@sta@@*@@Pw@@[#"aaaaaaaaaaaaa"])%@@m32@@)
+@@sta@@=@@bx@@(@@sta@@,@@sta@@//@@Pw@@[#"aaaaaaaaaaaaaaaaa"])
+@@sta@@=@@bx@@(@@sta@@,(@@sta@@*@@Pw@@[#"aaaaa"])%@@m32@@)
 local @@al@@=@@st2a@@%@@m64k@@
 local @@ah@@=(@@st2a@@-@@al@@)/@@m64k@@
 @@st2a@@=(@@al@@*@@lcglo@@+((@@al@@*@@lcghi@@+@@ah@@*@@lcglo@@)%@@m64k@@)*@@m64k@@)%@@m32@@
 @@st2a@@=(@@st2a@@+@@lcgt@@+@@pca@@*@@m257@@)%@@m32@@
-@@st2a@@=@@bx@@(@@st2a@@,@@rs@@(@@sta@@,@@s16@@))
-@@st2a@@=@@bx@@(@@st2a@@,@@ls@@(@@st2a@@,@@s13@@))
-@@st2a@@=@@bx@@(@@st2a@@,@@rs@@(@@st2a@@,@@s17@@))
-@@st2a@@=@@bx@@(@@st2a@@,@@ls@@(@@pca@@,@@s8@@))
-local @@kb@@=@@bx@@(@@bx@@(@@rs@@(@@sta@@,@@s16@@),@@rs@@(@@sta@@,@@s8@@)),@@bx@@(@@rs@@(@@st2a@@,@@s24@@),@@rs@@(@@st2a@@,@@s3@@)))%@@m256@@
-local @@posb@@=(@@bi@@*@@c61@@+@@rs@@(@@bi@@,@@s4@@)+@@ppa@@)%@@m256@@
+@@st2a@@=@@bx@@(@@st2a@@,@@sta@@//@@m64k@@)
+@@st2a@@=@@bx@@(@@st2a@@,(@@st2a@@*@@Pw@@[#"aaaaaaaaaaaaa"])%@@m32@@)
+@@st2a@@=@@bx@@(@@st2a@@,@@st2a@@//@@Pw@@[#"aaaaaaaaaaaaaaaaa"])
+@@st2a@@=@@bx@@(@@st2a@@,(@@pca@@*@@Pw@@[#"aaaaaaaa"])%@@m32@@)
+local @@kb@@=@@bx@@(@@bx@@(@@sta@@//@@m64k@@,@@sta@@//@@m256@@),@@bx@@(@@st2a@@//@@Pw@@[#"aaaaaaaaaaaaaaaaaaaaaaaa"],@@st2a@@//@@Pw@@[#"aaa"]))%@@m256@@
+local @@posb@@=(@@bi@@*@@c61@@+@@bi@@//@@m16@@+@@ppa@@)%@@m256@@
 local @@r@@=(@@bi@@%@@c7@@)+@@one@@
 local @@ad@@=(@@pca@@*@@c29@@+@@c17@@)%@@m256@@
 local @@x@@=@@bx@@(@@c@@,@@ppa@@)
 @@x@@=(@@x@@-@@ad@@)%@@m256@@
-@@x@@=@@bor@@(@@rs@@(@@x@@,@@r@@),@@ls@@(@@x@@,@@c8@@-@@r@@))%@@m256@@
+@@x@@=((@@x@@//@@Pw@@[@@r@@])+(@@x@@*@@Pw@@[@@s8@@-@@r@@])%@@m256@@)%@@m256@@
 @@x@@=((@@x@@-@@c73@@)*@@cinv@@)%@@m256@@
 local @@p@@=@@bx@@(@@bx@@(@@x@@,@@kb@@),@@posb@@)%@@m256@@
 @@ppa@@=@@p@@
 @@pca@@=@@c@@
 @@c@@=@@p@@
-@@stb@@=@@bx@@(@@stb@@,@@ls@@(@@stb@@,@@s13@@))
-@@stb@@=@@bx@@(@@stb@@,@@rs@@(@@stb@@,@@s17@@))
-@@stb@@=@@bx@@(@@stb@@,@@ls@@(@@stb@@,@@s5@@))
+@@stb@@=@@bx@@(@@stb@@,(@@stb@@*@@Pw@@[#"aaaaaaaaaaaaa"])%@@m32@@)
+@@stb@@=@@bx@@(@@stb@@,@@stb@@//@@Pw@@[#"aaaaaaaaaaaaaaaaa"])
+@@stb@@=@@bx@@(@@stb@@,(@@stb@@*@@Pw@@[#"aaaaa"])%@@m32@@)
 local @@al@@=@@st2b@@%@@m64k@@
 local @@ah@@=(@@st2b@@-@@al@@)/@@m64k@@
 @@st2b@@=(@@al@@*@@lcglo@@+((@@al@@*@@lcghi@@+@@ah@@*@@lcglo@@)%@@m64k@@)*@@m64k@@)%@@m32@@
 @@st2b@@=(@@st2b@@+@@lcgt@@+@@pcb@@*@@m257@@)%@@m32@@
-@@st2b@@=@@bx@@(@@st2b@@,@@rs@@(@@stb@@,@@s16@@))
-@@st2b@@=@@bx@@(@@st2b@@,@@ls@@(@@st2b@@,@@s13@@))
-@@st2b@@=@@bx@@(@@st2b@@,@@rs@@(@@st2b@@,@@s17@@))
-@@st2b@@=@@bx@@(@@st2b@@,@@ls@@(@@pcb@@,@@s8@@))
-local @@kb@@=@@bx@@(@@bx@@(@@rs@@(@@stb@@,@@s16@@),@@rs@@(@@stb@@,@@s8@@)),@@bx@@(@@rs@@(@@st2b@@,@@s24@@),@@rs@@(@@st2b@@,@@s3@@)))%@@m256@@
-local @@posb@@=(@@bi@@*@@c61@@+@@rs@@(@@bi@@,@@s4@@)+@@ppb@@)%@@m256@@
+@@st2b@@=@@bx@@(@@st2b@@,@@stb@@//@@m64k@@)
+@@st2b@@=@@bx@@(@@st2b@@,(@@st2b@@*@@Pw@@[#"aaaaaaaaaaaaa"])%@@m32@@)
+@@st2b@@=@@bx@@(@@st2b@@,@@st2b@@//@@Pw@@[#"aaaaaaaaaaaaaaaaa"])
+@@st2b@@=@@bx@@(@@st2b@@,(@@pcb@@*@@Pw@@[#"aaaaaaaa"])%@@m32@@)
+local @@kb@@=@@bx@@(@@bx@@(@@stb@@//@@m64k@@,@@stb@@//@@m256@@),@@bx@@(@@st2b@@//@@Pw@@[#"aaaaaaaaaaaaaaaaaaaaaaaa"],@@st2b@@//@@Pw@@[#"aaa"]))%@@m256@@
+local @@posb@@=(@@bi@@*@@c61@@+@@bi@@//@@m16@@+@@ppb@@)%@@m256@@
 local @@r@@=(@@bi@@%@@c7@@)+@@one@@
 local @@ad@@=(@@pcb@@*@@c29@@+@@c17@@)%@@m256@@
 local @@x@@=@@bx@@(@@c@@,@@ppb@@)
 @@x@@=(@@x@@-@@ad@@)%@@m256@@
-@@x@@=@@bor@@(@@rs@@(@@x@@,@@r@@),@@ls@@(@@x@@,@@c8@@-@@r@@))%@@m256@@
+@@x@@=((@@x@@//@@Pw@@[@@r@@])+(@@x@@*@@Pw@@[@@s8@@-@@r@@])%@@m256@@)%@@m256@@
 @@x@@=((@@x@@-@@c73@@)*@@cinv@@)%@@m256@@
 local @@p@@=@@bx@@(@@bx@@(@@x@@,@@kb@@),@@posb@@)%@@m256@@
-@@ppb@@=@@p@@
-@@pcb@@=@@c@@
 @@ppb@@=@@p@@
 @@pcb@@=@@c@@
 @@out@@[@@bi@@]=@@chr@@(@@p@@)
@@ -3686,7 +3774,7 @@ def _lv_vm_chunk(code, seed_extra=None):
 
 def _lv_payload(code, seed_extra=None):
     code = str(code or "")
-    if len(code.encode("utf-8", "ignore")) > 20000:
+    if len(code.encode("utf-8", "ignore")) > 6000:
         hdr = "-- luavault v1.1 best panel bot\n"
         return code if code.startswith(hdr) else hdr + code
     return _lv_vm_chunk(code, seed_extra)
@@ -3796,6 +3884,21 @@ def api_auth(request: Request, key: str = "", hwid: str = "", nonce: str = "", t
     return frame(True, blob, seed, _token, _csum)
 
 
+
+@app.get("/api/notices", dependencies=[Depends(require_api_key)])
+def api_notices():
+    return {"notices": list(NOTICES)}
+
+
+@app.post("/api/notices/ack", dependencies=[Depends(require_api_key)])
+def api_notices_ack(payload: dict = Body(...)):
+    ids = set(str(x) for x in (payload.get("ids") or []))
+    if ids:
+        NOTICES[:] = [n for n in NOTICES if str(n.get("id")) not in ids]
+        save_all()
+    return {"ok": True}
+
+
 @app.get("/api/beacon")
 def api_beacon(key: str = "", hwid: str = "", nonce: str = "", ts: str = "", reason: str = "", token: str = "", exec: str = ""):
     now = now_ts()
@@ -3828,6 +3931,9 @@ def api_beacon(key: str = "", hwid: str = "", nonce: str = "", ts: str = "", rea
         if reason == "dump":
             record["blacklisted"] = True
             BLACKLIST.add(key)
+            _did = str(record.get("redeemed_by") or "")
+            if _did and not any(n.get("key") == key for n in NOTICES):
+                NOTICES.append({"id": key + "|" + str(now), "key": key, "discord_id": _did, "msg": "u blacklist due to dump lol"})
         else:
             marks = [t for t in (record.get("tamper_marks") or []) if now - float(t) < 600]
             marks.append(now)
