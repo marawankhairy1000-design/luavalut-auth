@@ -2758,7 +2758,7 @@ def _lv_enc1(data, seed):
 
 
 def _lv_enc_bytes(data, seed):
-    return _lv_enc1(_lv_enc1(_lv_enc1(_lv_enc1(bytes(data), seed), _lv_seed2(seed)), _lv_seed2(_lv_seed2(seed))), _lv_seed2(_lv_seed2(_lv_seed2(seed))))
+    return _lv_enc1(_lv_enc1(_lv_enc1(_lv_enc1(_lv_enc1(bytes(data), seed), _lv_seed2(seed)), _lv_seed2(_lv_seed2(seed))), _lv_seed2(_lv_seed2(_lv_seed2(seed)))), _lv_seed2(_lv_seed2(_lv_seed2(_lv_seed2(seed)))))
 
 
 def _lv_letters(data):
@@ -2791,7 +2791,7 @@ def _lv_names():
     rng = secrets.SystemRandom()
     need = ["one", "two", "Pw", "chr", "genv", "btt", "bx", "ls", "rs", "sub", "alpha", "lut", "st", "blob", "out", "n", "i", "byte", "f",
             "kb", "key", "ga", "gb", "gc", "svc", "plr", "sig", "non", "exname", "hsvc", "url", "resp", "nl", "head", "parts", "part", "pl", "isc", "di", "dbl", "okq", "sq", "okv", "srcv", "lsv", "bcn", "tok", "want", "hh", "al", "ah", "src", "bu",
-            "cat", "bor", "mul", "decp", "decs", "s2f", "seed", "seedb", "tsd", "ssd", "ss", "oo", "tbl", "sd", "st2", "pc", "pp", "c", "posb", "r", "ad", "x", "p", "aa", "bb", "bl", "bh", "ll", "mid", "fn", "reason", "fnv0", "pml", "pmh", "sta", "st2a", "pca", "ppa", "stb", "st2b", "pcb", "ppb", "bi", "gi", "gu", "oki", "inf", "oku", "ups", "stc", "st2c", "pcc", "ppc", "seedc", "std", "st2d", "pcd", "ppd", "seedd", "hi", "lo", "n97", "mode", "fb",
+            "cat", "bor", "mul", "decp", "decs", "s2f", "seed", "seedb", "tsd", "ssd", "ss", "oo", "tbl", "sd", "st2", "pc", "pp", "c", "posb", "r", "ad", "x", "p", "aa", "bb", "bl", "bh", "ll", "mid", "fn", "reason", "fnv0", "pml", "pmh", "sta", "st2a", "pca", "ppa", "stb", "st2b", "pcb", "ppb", "bi", "gi", "gu", "oki", "inf", "oku", "ups", "stc", "st2c", "pcc", "ppc", "seedc", "std", "st2d", "pcd", "ppd", "seedd", "ste", "st2e", "pce", "ppe", "seede", "hi", "lo", "n97", "mode", "fb",
             "m16", "m256", "m64k", "m32", "c61", "c29", "c17", "c73", "cinv", "c7", "c8", "s3", "s4", "s5", "s8", "s13", "s16", "s17", "s24", "lcgm", "lcgt", "m257",
             "strblk", "strwconn", "strwbad", "strwsess", "strwload", "strsvc", "strana", "strply", "strauth", "strbcnu", "strunk", "ptbl", "lcglo", "lcghi", "s2lo", "s2hi"]
     used = set(_LV_KW)
@@ -2940,6 +2940,11 @@ local @@blob@@="__BLOB__"
 local @@n97@@=__C97__
 local @@seedc@@=@@s2f@@(@@seedb@@)
 local @@seedd@@=@@s2f@@(@@seedc@@)
+local @@seede@@=@@s2f@@(@@seedd@@)
+local @@ste@@=@@seede@@
+local @@st2e@@=@@bx@@(@@seede@@,__C9E__)
+local @@pce@@=@@bx@@(@@seede@@//@@Pw@@[#"aaaaaaaaaaaaa"],__C90__)%@@m256@@
+local @@ppe@@=@@bx@@(@@seede@@//@@Pw@@[#"aaaaaaaaaaaaaaaaaaaaa"],__C53__)%@@m256@@
 local @@std@@=@@seedd@@
 local @@st2d@@=@@bx@@(@@seedd@@,__C9E__)
 local @@pcd@@=@@bx@@(@@seedd@@//@@Pw@@[#"aaaaaaaaaaaaa"],__C90__)%@@m256@@
@@ -2961,6 +2966,29 @@ local @@bi@@=@@one@@
 for @@i@@=@@one@@,#@@blob@@,@@two@@ do
 local @@hi@@,@@lo@@=string.byte(@@blob@@,@@i@@,@@i@@+@@one@@)
 local @@c@@=(@@hi@@-@@n97@@)*@@m16@@+(@@lo@@-@@n97@@)
+@@ste@@=@@bx@@(@@ste@@,(@@ste@@*@@Pw@@[#"aaaaaaaaaaaaa"])%@@m32@@)
+@@ste@@=@@bx@@(@@ste@@,@@ste@@//@@Pw@@[#"aaaaaaaaaaaaaaaaa"])
+@@ste@@=@@bx@@(@@ste@@,(@@ste@@*@@Pw@@[#"aaaaa"])%@@m32@@)
+local @@al@@=@@st2e@@%@@m64k@@
+local @@ah@@=(@@st2e@@-@@al@@)/@@m64k@@
+@@st2e@@=(@@al@@*@@lcglo@@+((@@al@@*@@lcghi@@+@@ah@@*@@lcglo@@)%@@m64k@@)*@@m64k@@)%@@m32@@
+@@st2e@@=(@@st2e@@+@@lcgt@@+@@pce@@*@@m257@@)%@@m32@@
+@@st2e@@=@@bx@@(@@st2e@@,@@ste@@//@@m64k@@)
+@@st2e@@=@@bx@@(@@st2e@@,(@@st2e@@*@@Pw@@[#"aaaaaaaaaaaaa"])%@@m32@@)
+@@st2e@@=@@bx@@(@@st2e@@,@@st2e@@//@@Pw@@[#"aaaaaaaaaaaaaaaaa"])
+@@st2e@@=@@bx@@(@@st2e@@,(@@pce@@*@@Pw@@[#"aaaaaaaa"])%@@m32@@)
+local @@kb@@=@@bx@@(@@bx@@(@@ste@@//@@m64k@@,@@ste@@//@@m256@@),@@bx@@(@@st2e@@//@@Pw@@[#"aaaaaaaaaaaaaaaaaaaaaaaa"],@@st2e@@//@@Pw@@[#"aaa"]))%@@m256@@
+local @@posb@@=(@@bi@@*@@c61@@+@@bi@@//@@m16@@+@@ppe@@)%@@m256@@
+local @@r@@=(@@bi@@%@@c7@@)+@@one@@
+local @@ad@@=(@@pce@@*@@c29@@+@@c17@@)%@@m256@@
+local @@x@@=@@bx@@(@@c@@,@@ppe@@)
+@@x@@=(@@x@@-@@ad@@)%@@m256@@
+@@x@@=((@@x@@//@@Pw@@[@@r@@])+(@@x@@*@@Pw@@[@@s8@@-@@r@@])%@@m256@@)%@@m256@@
+@@x@@=((@@x@@-@@c73@@)*@@cinv@@)%@@m256@@
+local @@p@@=@@bx@@(@@bx@@(@@x@@,@@kb@@),@@posb@@)%@@m256@@
+@@ppe@@=@@p@@
+@@pce@@=@@c@@
+@@c@@=@@p@@
 @@std@@=@@bx@@(@@std@@,(@@std@@*@@Pw@@[#"aaaaaaaaaaaaa"])%@@m32@@)
 @@std@@=@@bx@@(@@std@@,@@std@@//@@Pw@@[#"aaaaaaaaaaaaaaaaa"])
 @@std@@=@@bx@@(@@std@@,(@@std@@*@@Pw@@[#"aaaaa"])%@@m32@@)
@@ -3245,6 +3273,11 @@ local @@seedb@@=@@s2f@@(@@seed@@)
 local @@n97@@=__C97__
 local @@seedc@@=@@s2f@@(@@seedb@@)
 local @@seedd@@=@@s2f@@(@@seedc@@)
+local @@seede@@=@@s2f@@(@@seedd@@)
+local @@ste@@=@@seede@@
+local @@st2e@@=@@bx@@(@@seede@@,__C9E__)
+local @@pce@@=@@bx@@(@@seede@@//@@Pw@@[#"aaaaaaaaaaaaa"],__C90__)%@@m256@@
+local @@ppe@@=@@bx@@(@@seede@@//@@Pw@@[#"aaaaaaaaaaaaaaaaaaaaa"],__C53__)%@@m256@@
 local @@std@@=@@seedd@@
 local @@st2d@@=@@bx@@(@@seedd@@,__C9E__)
 local @@pcd@@=@@bx@@(@@seedd@@//@@Pw@@[#"aaaaaaaaaaaaa"],__C90__)%@@m256@@
@@ -3267,6 +3300,29 @@ local @@bi@@=@@one@@
 for @@i@@=@@one@@,#@@pl@@,@@two@@ do
 local @@hi@@,@@lo@@=string.byte(@@pl@@,@@i@@,@@i@@+@@one@@)
 local @@c@@=(@@hi@@-@@n97@@)*@@m16@@+(@@lo@@-@@n97@@)
+@@ste@@=@@bx@@(@@ste@@,(@@ste@@*@@Pw@@[#"aaaaaaaaaaaaa"])%@@m32@@)
+@@ste@@=@@bx@@(@@ste@@,@@ste@@//@@Pw@@[#"aaaaaaaaaaaaaaaaa"])
+@@ste@@=@@bx@@(@@ste@@,(@@ste@@*@@Pw@@[#"aaaaa"])%@@m32@@)
+local @@al@@=@@st2e@@%@@m64k@@
+local @@ah@@=(@@st2e@@-@@al@@)/@@m64k@@
+@@st2e@@=(@@al@@*@@lcglo@@+((@@al@@*@@lcghi@@+@@ah@@*@@lcglo@@)%@@m64k@@)*@@m64k@@)%@@m32@@
+@@st2e@@=(@@st2e@@+@@lcgt@@+@@pce@@*@@m257@@)%@@m32@@
+@@st2e@@=@@bx@@(@@st2e@@,@@ste@@//@@m64k@@)
+@@st2e@@=@@bx@@(@@st2e@@,(@@st2e@@*@@Pw@@[#"aaaaaaaaaaaaa"])%@@m32@@)
+@@st2e@@=@@bx@@(@@st2e@@,@@st2e@@//@@Pw@@[#"aaaaaaaaaaaaaaaaa"])
+@@st2e@@=@@bx@@(@@st2e@@,(@@pce@@*@@Pw@@[#"aaaaaaaa"])%@@m32@@)
+local @@kb@@=@@bx@@(@@bx@@(@@ste@@//@@m64k@@,@@ste@@//@@m256@@),@@bx@@(@@st2e@@//@@Pw@@[#"aaaaaaaaaaaaaaaaaaaaaaaa"],@@st2e@@//@@Pw@@[#"aaa"]))%@@m256@@
+local @@posb@@=(@@bi@@*@@c61@@+@@bi@@//@@m16@@+@@ppe@@)%@@m256@@
+local @@r@@=(@@bi@@%@@c7@@)+@@one@@
+local @@ad@@=(@@pce@@*@@c29@@+@@c17@@)%@@m256@@
+local @@x@@=@@bx@@(@@c@@,@@ppe@@)
+@@x@@=(@@x@@-@@ad@@)%@@m256@@
+@@x@@=((@@x@@//@@Pw@@[@@r@@])+(@@x@@*@@Pw@@[@@s8@@-@@r@@])%@@m256@@)%@@m256@@
+@@x@@=((@@x@@-@@c73@@)*@@cinv@@)%@@m256@@
+local @@p@@=@@bx@@(@@bx@@(@@x@@,@@kb@@),@@posb@@)%@@m256@@
+@@ppe@@=@@p@@
+@@pce@@=@@c@@
+@@c@@=@@p@@
 @@std@@=@@bx@@(@@std@@,(@@std@@*@@Pw@@[#"aaaaaaaaaaaaa"])%@@m32@@)
 @@std@@=@@bx@@(@@std@@,@@std@@//@@Pw@@[#"aaaaaaaaaaaaaaaaa"])
 @@std@@=@@bx@@(@@std@@,(@@std@@*@@Pw@@[#"aaaaa"])%@@m32@@)
@@ -3587,6 +3643,11 @@ local @@blob@@="__BLOB__"
 local @@n97@@=__C97__
 local @@seedc@@=@@s2f@@(@@seedb@@)
 local @@seedd@@=@@s2f@@(@@seedc@@)
+local @@seede@@=@@s2f@@(@@seedd@@)
+local @@ste@@=@@seede@@
+local @@st2e@@=@@bx@@(@@seede@@,__C9E__)
+local @@pce@@=@@bx@@(@@seede@@//@@Pw@@[#"aaaaaaaaaaaaa"],__C90__)%@@m256@@
+local @@ppe@@=@@bx@@(@@seede@@//@@Pw@@[#"aaaaaaaaaaaaaaaaaaaaa"],__C53__)%@@m256@@
 local @@std@@=@@seedd@@
 local @@st2d@@=@@bx@@(@@seedd@@,__C9E__)
 local @@pcd@@=@@bx@@(@@seedd@@//@@Pw@@[#"aaaaaaaaaaaaa"],__C90__)%@@m256@@
@@ -3608,6 +3669,29 @@ local @@bi@@=@@one@@
 for @@i@@=@@one@@,#@@blob@@,@@two@@ do
 local @@hi@@,@@lo@@=string.byte(@@blob@@,@@i@@,@@i@@+@@one@@)
 local @@c@@=(@@hi@@-@@n97@@)*@@m16@@+(@@lo@@-@@n97@@)
+@@ste@@=@@bx@@(@@ste@@,(@@ste@@*@@Pw@@[#"aaaaaaaaaaaaa"])%@@m32@@)
+@@ste@@=@@bx@@(@@ste@@,@@ste@@//@@Pw@@[#"aaaaaaaaaaaaaaaaa"])
+@@ste@@=@@bx@@(@@ste@@,(@@ste@@*@@Pw@@[#"aaaaa"])%@@m32@@)
+local @@al@@=@@st2e@@%@@m64k@@
+local @@ah@@=(@@st2e@@-@@al@@)/@@m64k@@
+@@st2e@@=(@@al@@*@@lcglo@@+((@@al@@*@@lcghi@@+@@ah@@*@@lcglo@@)%@@m64k@@)*@@m64k@@)%@@m32@@
+@@st2e@@=(@@st2e@@+@@lcgt@@+@@pce@@*@@m257@@)%@@m32@@
+@@st2e@@=@@bx@@(@@st2e@@,@@ste@@//@@m64k@@)
+@@st2e@@=@@bx@@(@@st2e@@,(@@st2e@@*@@Pw@@[#"aaaaaaaaaaaaa"])%@@m32@@)
+@@st2e@@=@@bx@@(@@st2e@@,@@st2e@@//@@Pw@@[#"aaaaaaaaaaaaaaaaa"])
+@@st2e@@=@@bx@@(@@st2e@@,(@@pce@@*@@Pw@@[#"aaaaaaaa"])%@@m32@@)
+local @@kb@@=@@bx@@(@@bx@@(@@ste@@//@@m64k@@,@@ste@@//@@m256@@),@@bx@@(@@st2e@@//@@Pw@@[#"aaaaaaaaaaaaaaaaaaaaaaaa"],@@st2e@@//@@Pw@@[#"aaa"]))%@@m256@@
+local @@posb@@=(@@bi@@*@@c61@@+@@bi@@//@@m16@@+@@ppe@@)%@@m256@@
+local @@r@@=(@@bi@@%@@c7@@)+@@one@@
+local @@ad@@=(@@pce@@*@@c29@@+@@c17@@)%@@m256@@
+local @@x@@=@@bx@@(@@c@@,@@ppe@@)
+@@x@@=(@@x@@-@@ad@@)%@@m256@@
+@@x@@=((@@x@@//@@Pw@@[@@r@@])+(@@x@@*@@Pw@@[@@s8@@-@@r@@])%@@m256@@)%@@m256@@
+@@x@@=((@@x@@-@@c73@@)*@@cinv@@)%@@m256@@
+local @@p@@=@@bx@@(@@bx@@(@@x@@,@@kb@@),@@posb@@)%@@m256@@
+@@ppe@@=@@p@@
+@@pce@@=@@c@@
+@@c@@=@@p@@
 @@std@@=@@bx@@(@@std@@,(@@std@@*@@Pw@@[#"aaaaaaaaaaaaa"])%@@m32@@)
 @@std@@=@@bx@@(@@std@@,@@std@@//@@Pw@@[#"aaaaaaaaaaaaaaaaa"])
 @@std@@=@@bx@@(@@std@@,(@@std@@*@@Pw@@[#"aaaaa"])%@@m32@@)
@@ -3721,7 +3805,7 @@ def _lv_keyseed(key_str):
     return (h | 1) & 0xFFFFFFFF
 
 
-_FAKE_TXT = 'local lol = "u can\'t deobf"'
+_FAKE_TXT = 'local script = "script"\n\nlocal keychain = "here"'
 
 
 def _lv_wrap(chunk, key_str):
