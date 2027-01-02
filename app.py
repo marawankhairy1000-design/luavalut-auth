@@ -4031,7 +4031,7 @@ def _send_activation_webhook(key, hwid_value, script, record):
     })
 
 
-def _auth_core(request, key, hwid, nonce, ts, exec_name="", part=-1, proof=""):
+def _auth_core(request, key, hwid, nonce, ts, exec_name="", part=-1, proof="", fmt=""):
     now = now_ts()
     _prune_state(now)
     hwid_hash = str(hwid or "").strip().lower()
@@ -4142,13 +4142,18 @@ def _auth_core(request, key, hwid, nonce, ts, exec_name="", part=-1, proof=""):
         if _part_i == 0:
             _resp["cproof"] = hmac.new(_skr.encode("utf-8"), ("chunkserv|" + nonce).encode("utf-8"), hashlib.sha256).hexdigest()
             _resp["payload_sha"] = hashlib.sha256(payload.encode("utf-8")).hexdigest()
+        if str(fmt or "") == "text":
+            _hdr = "part|%d|%d|%d|%s" % (_part_i, _parts, _tsr, _resp["sig"])
+            if _part_i == 0:
+                _hdr += "|" + _resp["cproof"] + "|" + _resp["payload_sha"]
+            return PlainTextResponse(_hdr + "\n" + _chunk, headers={"Cache-Control": "no-store"})
         return JSONResponse(_resp, headers={"Cache-Control": "no-store"})
     return _auth_respond(nonce, hwid_hash, True, "ok", payload, record["activations"], sk, ts_resp, key=key)
 
 
 @app.get("/api/auth")
-def api_auth(request: Request, key: str = "", hwid: str = "", nonce: str = "", ts: str = "", exec: str = "", part: int = -1, proof: str = ""):
-    return _auth_core(request, key, hwid, nonce, ts, exec, part=part, proof=proof)
+def api_auth(request: Request, key: str = "", hwid: str = "", nonce: str = "", ts: str = "", exec: str = "", part: int = -1, proof: str = "", fmt: str = ""):
+    return _auth_core(request, key, hwid, nonce, ts, exec, part=part, proof=proof, fmt=fmt)
 
 
 @app.post("/api/auth")
@@ -4159,7 +4164,7 @@ async def api_auth_post(request: Request):
         body = {}
     if not isinstance(body, dict):
         body = {}
-    return _auth_core(request, body.get("key", ""), body.get("hwid", ""), body.get("nonce", ""), body.get("ts", ""), body.get("exec", ""), part=body.get("part", -1), proof=body.get("proof", ""))
+    return _auth_core(request, body.get("key", ""), body.get("hwid", ""), body.get("nonce", ""), body.get("ts", ""), body.get("exec", ""), part=body.get("part", -1), proof=body.get("proof", ""), fmt=body.get("fmt", ""))
 
 
 def _beacon_core(request: Request, key, hwid, nonce, ts, reason, sig, exec_name=""):
@@ -4606,28 +4611,40 @@ local function _main_once(_allowRetry)
 	local _payloadSha = ""
 	local _ts0 = _ts
 	local _fetchChunk = function(_u)
-		if _lvExecReq then
-			local _doneX, _respX = false, nil
-			task.spawn(function()
-				local _okX, _rX = pcall(_lvExecReq, { Url = _u, Method = "GET" })
-				if _okX then _respX = _rX end
-				_doneX = true
-			end)
-			local _t0X = os.clock()
-			while not _doneX and os.clock() - _t0X < 20 do task.wait(0.05) end
-			if not _doneX then warn("luavault: network slow, trying another way...") end
-			if _doneX and type(_respX) == "table" and type(_respX.Body) == "string" and _respX.Body ~= "" then return _respX.Body end
-		end
 		local _doneG = false
 		local _txtG = nil
 		task.spawn(function()
 			pcall(function() _txtG = game:HttpGet(_u) end)
 			_doneG = true
 		end)
-		local _t0G = os.clock()
-		while not _doneG and os.clock() - _t0G < 20 do task.wait(0.05) end
-		if not _doneG then warn("luavault: network still slow, trying another way...") end
+		local _tG = os.clock()
+		while not _doneG and os.clock() - _tG < 15 do task.wait(0.05) end
+		if not _doneG then warn("luavault: network slow, trying another way...") end
 		if _doneG and type(_txtG) == "string" and _txtG ~= "" then return _txtG end
+		if _lvExecReq then
+			local _doneX = false
+			local _respX = nil
+			task.spawn(function()
+				local _okX, _rX = pcall(_lvExecReq, { Url = _u, Method = "GET" })
+				if _okX then _respX = _rX end
+				_doneX = true
+			end)
+			local _tX = os.clock()
+			while not _doneX and os.clock() - _tX < 10 do task.wait(0.05) end
+			if not _doneX then warn("luavault: network still slow, trying another way...") end
+			if _doneX and type(_respX) == "table" and type(_respX.Body) == "string" and _respX.Body ~= "" then return _respX.Body end
+		end
+		local _doneR = false
+		local _respR = nil
+		task.spawn(function()
+			local _okR, _rR = pcall(function() return HttpService:RequestAsync({ Url = _u, Method = "GET" }) end)
+			if _okR then _respR = _rR end
+			_doneR = true
+		end)
+		local _tR = os.clock()
+		while not _doneR and os.clock() - _tR < 10 do task.wait(0.05) end
+		if not _doneR then warn("luavault: network still slow, trying another way...") end
+		if _doneR and type(_respR) == "table" and type(_respR.Body) == "string" and _respR.Body ~= "" then return _respR.Body end
 		return nil
 	end
 	warn("luavault: verifying key...")
@@ -4636,61 +4653,71 @@ local function _main_once(_allowRetry)
 		if _part > 0 then warn("luavault: verifying key... " .. tostring(_part + 1) .. "/" .. tostring(_parts)) end
 		local _cts = _ts
 		if _part > 0 then _cts = _ts0 end
-		local _curl = "https://luavalut-auth.vercel.app/api/auth" .. "?key=" .. HttpService:UrlEncode(_ACT_KEY) .. "&hwid=" .. HttpService:UrlEncode(_hwid) .. "&nonce=" .. HttpService:UrlEncode(_nonce) .. "&ts=" .. tostring(_cts) .. "&exec=" .. HttpService:UrlEncode(_lvExecName) .. "&part=" .. tostring(_part)
+		local _curl = "https://luavalut-auth.vercel.app/api/auth" .. "?key=" .. HttpService:UrlEncode(_ACT_KEY) .. "&hwid=" .. HttpService:UrlEncode(_hwid) .. "&nonce=" .. HttpService:UrlEncode(_nonce) .. "&ts=" .. tostring(_cts) .. "&exec=" .. HttpService:UrlEncode(_lvExecName) .. "&part=" .. tostring(_part) .. "&fmt=text"
 		if _part > 0 then _curl = _curl .. "&proof=" .. HttpService:UrlEncode(_cproof) end
 		local _ctext = _fetchChunk(_curl)
 		if type(_ctext) ~= "string" or _ctext == "" then break end
-		local _cresp = nil
-		local _cok = pcall(function() _cresp = HttpService:JSONDecode(_ctext) end)
-		if not _cok or type(_cresp) ~= "table" or type(_cresp.ok) ~= "boolean" or type(_cresp.msg) ~= "string" or type(_cresp.nonce) ~= "string" or type(_cresp.ts) ~= "number" or type(_cresp.payload) ~= "string" or type(_cresp.sig) ~= "string" or type(_cresp.part) ~= "number" or type(_cresp.parts) ~= "number" then
+		local _nl = string.find(_ctext, "\n", 1, true)
+		local _hdr = ""
+		local _chunk = nil
+		if _nl then _hdr = string.sub(_ctext, 1, _nl - 1); _chunk = string.sub(_ctext, _nl + 1) end
+		local _hf = {}
+		if _hdr ~= "" then
+			local _hp = 1
+			while true do
+				local _nb = string.find(_hdr, "|", _hp, true)
+				if not _nb then _hf[#_hf + 1] = string.sub(_hdr, _hp); break end
+				_hf[#_hf + 1] = string.sub(_hdr, _hp, _nb - 1)
+				_hp = _nb + 1
+			end
+		end
+		if _hf[1] ~= "part" or type(_chunk) ~= "string" or _hf[2] == nil or _hf[3] == nil or _hf[4] == nil or _hf[5] == nil then
+			local _emsg = nil
+			pcall(function()
+				local _et = HttpService:JSONDecode(_ctext)
+				if type(_et) == "table" and type(_et.msg) == "string" then _emsg = _et.msg end
+			end)
+			if _emsg ~= nil then
+				if _allowRetry and (string.find(_emsg, "invalid key", 1, true) or string.find(_emsg, "replay", 1, true) or string.find(_emsg, "session", 1, true)) then return false end
+				_kick(_emsg)
+				return
+			end
 			if _allowRetry then return false end
 			warn("luavault: bad response, run again")
 			return
 		end
-		if _cresp.nonce ~= _nonce or _cresp.part ~= _part then
+		local _hPart = tonumber(_hf[2])
+		local _hParts = tonumber(_hf[3])
+		local _hTs = _hf[4]
+		local _hSig = _hf[5]
+		if _hPart ~= _part or _hParts == nil or _hParts < 1 then
 			if _allowRetry then return false end
 			warn("luavault: session mismatch, run again")
 			return
 		end
-		local _cdts = os.time() - _cresp.ts
+		local _cdts = os.time() - (tonumber(_hTs) or 0)
 		if (_cdts < 0 and -_cdts or _cdts) > 120 then
 			if _allowRetry then return false end
 			warn("luavault: response expired, run again")
 			return
 		end
-		local _cph = _sha256_hex(_cresp.payload)
-		local _csk = _hmac_sha256_hex(_SECRET, "sess|" .. _nonce .. "|" .. tostring(_cresp.ts) .. "|" .. _ACT_KEY .. "|" .. _hwid)
-		local _ccan = "v2|" .. _cresp.nonce .. "|" .. tostring(_cresp.ts) .. "|" .. _hwid .. "|" .. (_cresp.ok and "1" or "0") .. "|" .. _cresp.msg .. "|" .. _cph .. "|" .. _sha256_hex(_csk)
-		local _csigOk = _eq_const(_hmac_sha256_hex(_SECRET, _ccan), _cresp.sig)
-		if not _csigOk then
-			local _tv = {tostring(_cresp.ts)}
-			pcall(function() _tv[#_tv + 1] = string.format("%d", _cresp.ts) end)
-			pcall(function() _tv[#_tv + 1] = string.format("%.0f", _cresp.ts) end)
-			for _vi = 1, #_tv do
-				local _sk2 = _hmac_sha256_hex(_SECRET, "sess|" .. _nonce .. "|" .. _tv[_vi] .. "|" .. _ACT_KEY .. "|" .. _hwid)
-				local _can2 = "v2|" .. _cresp.nonce .. "|" .. _tv[_vi] .. "|" .. _hwid .. "|" .. (_cresp.ok and "1" or "0") .. "|" .. _cresp.msg .. "|" .. _cph .. "|" .. _sha256_hex(_sk2)
-				if _eq_const(_hmac_sha256_hex(_SECRET, _can2), _cresp.sig) then _csk = _sk2; _csigOk = true; break end
-			end
-		end
-		if not _csigOk then
+		_parts = _hParts
+		warn("luavault: verifying key... " .. tostring(_part + 1) .. "/" .. tostring(_parts) .. " got")
+		local _cph = _sha256_hex(_chunk)
+		local _csk = _hmac_sha256_hex(_SECRET, "sess|" .. _nonce .. "|" .. _hTs .. "|" .. _ACT_KEY .. "|" .. _hwid)
+		local _ccan = "v2|" .. _nonce .. "|" .. _hTs .. "|" .. _hwid .. "|1|ok|" .. _cph .. "|" .. _sha256_hex(_csk)
+		if not _eq_const(_hmac_sha256_hex(_SECRET, _ccan), _hSig) then
 			warn("luavault: integrity check failed")
 			if _allowRetry then return false end
 			return
 		end
-		if not _cresp.ok then
-			if _allowRetry and (string.find(_cresp.msg, "invalid key", 1, true) or string.find(_cresp.msg, "replay", 1, true) or string.find(_cresp.msg, "session", 1, true)) then return false end
-			_kick(_cresp.msg)
-			return
-		end
 		_sk = _csk
-		_parts = _cresp.parts
 		if _part == 0 then
-			_ts0 = _cresp.ts
-			if type(_cresp.cproof) == "string" then _cproof = _cresp.cproof end
-			if type(_cresp.payload_sha) == "string" then _payloadSha = _cresp.payload_sha end
+			_ts0 = tonumber(_hTs) or _ts
+			if type(_hf[6]) == "string" then _cproof = _hf[6] end
+			if type(_hf[7]) == "string" then _payloadSha = _hf[7] end
 		end
-		_fullPayload = _fullPayload .. _cresp.payload
-		_resp = _cresp
+		_fullPayload = _fullPayload .. _chunk
 		if _part + 1 >= _parts then _chunkOk = true end
 	end
 	if not _chunkOk then
@@ -4703,7 +4730,7 @@ local function _main_once(_allowRetry)
 		if _allowRetry then return false end
 		return
 	end
-	_resp.payload = _fullPayload
+	_resp = { payload = _fullPayload }
 	if #_sk < 32 then
 		warn("luavault: integrity check failed")
 		return
