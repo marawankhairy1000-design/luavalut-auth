@@ -172,24 +172,64 @@ _LV_ALPHA = "abcdefghijklmnop"
 _LV_NONCES = {}
 _LV_TOKENS = {}
 _LV_KW = {"and", "break", "do", "else", "elseif", "end", "false", "for", "function", "goto", "if", "in", "local", "nil", "not", "or", "repeat", "return", "then", "true", "until", "while",
-          "string", "table", "bit32", "loadstring", "warn", "game", "workspace", "_G", "getgenv", "gethwid", "identifyexecutor", "os", "task", "math", "pcall", "tostring", "tonumber", "type", "pairs", "ipairs", "print", "error", "select", "rawget", "rawset", "setmetatable", "Instance", "Enum", "UDim2", "tick", "typeof"}
+          "string", "table", "debug", "bit32", "loadstring", "warn", "game", "workspace", "_G", "getgenv", "gethwid", "identifyexecutor", "os", "task", "math", "pcall", "tostring", "tonumber", "type", "pairs", "ipairs", "print", "error", "select", "rawget", "rawset", "setmetatable", "Instance", "Enum", "UDim2", "tick", "typeof"}
 
 
 def _lv_seed(key, hwid_hash, nonce=""):
-    m = ("lvenc2|" + str(key or "") + "|" + str(hwid_hash or "") + "|" + str(nonce or "")).encode("utf-8", "ignore")
+    m = ("lvenc3|" + str(key or "") + "|" + str(hwid_hash or "") + "|" + str(nonce or "")).encode("utf-8", "ignore")
     return (int(hashlib.sha256(m).hexdigest()[:8], 16) | 1) & 0xFFFFFFFF
 
 
-def _lv_xs_bytes(data, seed):
-    st = seed & 0xFFFFFFFF
+def _lv_mul32(a, b):
+    return (int(a) * int(b)) & 0xFFFFFFFF
+
+
+def _lv_seed2(seed):
+    x = (int(seed) & 0xFFFFFFFF) ^ 0x85EBCA6B
+    x = _lv_mul32(x, 0xC2B2AE35)
+    x = ((x << 13) | (x >> 19)) & 0xFFFFFFFF
+    x ^= x >> 16
+    return (x | 1) & 0xFFFFFFFF
+
+
+def _lv_enc1(data, seed):
+    mask = 0xFFFFFFFF
+    st = int(seed) & mask
+    st2 = (st ^ 0x9E3779B9) & mask
+    pc = ((st >> 13) ^ 90) & 0xFF
+    pp = ((st >> 21) ^ 53) & 0xFF
     out = bytearray(len(data))
-    for i in range(len(data)):
-        st ^= (st << 13) & 0xFFFFFFFF
+    for idx, p in enumerate(data):
+        i = idx + 1
+        st ^= (st << 13) & mask
         st ^= st >> 17
-        st ^= (st << 5) & 0xFFFFFFFF
-        st &= 0xFFFFFFFF
-        out[i] = data[i] ^ (((st >> 16) ^ (st >> 8)) & 0xFF)
+        st ^= (st << 5) & mask
+        st &= mask
+        st2 = _lv_mul32(st2, 1664525)
+        st2 = (st2 + 1013904223 + pc * 257) & mask
+        st2 ^= st >> 16
+        st2 ^= (st2 << 13) & mask
+        st2 ^= st2 >> 17
+        st2 ^= (pc << 8) & mask
+        st2 &= mask
+        kb = ((st >> 16) ^ (st >> 8) ^ (st2 >> 24) ^ (st2 >> 3)) & 0xFF
+        posb = (i * 61 + (i >> 4) + pp) & 0xFF
+        r = (i % 7) + 1
+        ad = (pc * 29 + 17) & 0xFF
+        x = (p ^ kb ^ posb) & 0xFF
+        x = (x * 197 + 73) & 0xFF
+        x = ((x << r) | (x >> (8 - r))) & 0xFF
+        x = (x + ad) & 0xFF
+        x ^= pp
+        c = x & 0xFF
+        out[idx] = c
+        pp = p
+        pc = c
     return bytes(out)
+
+
+def _lv_enc_bytes(data, seed):
+    return _lv_enc1(_lv_enc1(bytes(data), seed), _lv_seed2(seed))
 
 
 def _lv_letters(data):
@@ -221,7 +261,10 @@ def _lv_expr(n):
 def _lv_names():
     rng = secrets.SystemRandom()
     need = ["one", "two", "Pw", "chr", "genv", "btt", "bx", "ls", "rs", "sub", "alpha", "lut", "st", "blob", "out", "n", "i", "byte", "f",
-            "kb", "key", "ga", "gb", "gc", "svc", "plr", "sig", "non", "exname", "hsvc", "url", "resp", "nl", "head", "parts", "part", "pl", "isc", "di", "dbl", "okq", "sq", "okv", "srcv", "lsv", "bcn", "tok", "want", "hh", "al", "ah", "src", "bu"]
+            "kb", "key", "ga", "gb", "gc", "svc", "plr", "sig", "non", "exname", "hsvc", "url", "resp", "nl", "head", "parts", "part", "pl", "isc", "di", "dbl", "okq", "sq", "okv", "srcv", "lsv", "bcn", "tok", "want", "hh", "al", "ah", "src", "bu",
+            "cat", "bor", "mul", "decp", "decs", "s2f", "seed", "seedb", "tsd", "ssd", "ss", "oo", "tbl", "sd", "st2", "pc", "pp", "c", "posb", "r", "ad", "x", "p", "aa", "bb", "bl", "bh", "ll", "mid", "fn", "reason", "fnv0", "pml", "pmh",
+            "m16", "m256", "m64k", "m32", "c61", "c29", "c17", "c73", "cinv", "c7", "c8", "s3", "s4", "s5", "s8", "s13", "s16", "s17", "s24", "lcgm", "lcgt", "m257",
+            "strblk", "strwconn", "strwbad", "strwsess", "strwload", "strsvc", "strana", "strply", "strauth", "strbcnu", "strunk", "ptbl"]
     used = set(_LV_KW)
     out = {}
     for logical in need:
@@ -247,42 +290,119 @@ local @@two@@=@@one@@+@@one@@
 local @@Pw@@={}@@Pw@@[@@one@@]=@@two@@
 for @@i@@=@@two@@,#"@@A32@@" do @@Pw@@[@@i@@]=@@Pw@@[@@i@@-@@one@@]*@@two@@ end
 local @@chr@@=string.char
+local @@cat@@=table.concat
 local @@genv@@=(getgenv and getgenv()) or _G
 local @@btt@@=@@genv@@["bit"..@@chr@@(__C51__)..@@chr@@(__C50__)] or _G["bit"..@@chr@@(__C51__)..@@chr@@(__C50__)]
 local @@bx@@=@@btt@@.bxor
 local @@ls@@=@@btt@@.lshift
 local @@rs@@=@@btt@@.rshift
+local @@bor@@=@@btt@@.bor
 local @@sub@@=string.sub
 local @@lsv@@=loadstring
-local @@isc@@=function(fn)
-if fn==nil then return true end
+local @@m16@@=__M16__
+local @@m256@@=__M256__
+local @@m64k@@=__M65536__
+local @@m32@@=__M4294967296__
+local @@c61@@=__C61__
+local @@c29@@=__C29__
+local @@c17@@=__C17__
+local @@c73@@=__C73__
+local @@cinv@@=__CINV__
+local @@c7@@=__C7__
+local @@c8@@=__C8__
+local @@s3@@=__S3__
+local @@s4@@=__S4__
+local @@s5@@=__S5__
+local @@s8@@=__S8__
+local @@s13@@=__S13__
+local @@s16@@=__S16__
+local @@s17@@=__S17__
+local @@s24@@=__S24__
+local @@lcgm@@=__LCGM__
+local @@lcgt@@=__LCGT__
+local @@m257@@=__M257__
+local @@alpha@@="abcdefghijklmnop"
+local @@lut@@={}
+for @@i@@=@@one@@,#@@alpha@@ do @@lut@@[@@sub@@(@@alpha@@,@@i@@,@@i@@)]=@@i@@-@@one@@ end
+local @@mul@@=function(@@aa@@,@@bb@@)
+local @@al@@=@@aa@@%@@m64k@@
+local @@ah@@=(@@aa@@-@@al@@)/@@m64k@@
+local @@bl@@=@@bb@@%@@m64k@@
+local @@bh@@=(@@bb@@-@@bl@@)/@@m64k@@
+local @@ll@@=@@al@@*@@bl@@
+local @@mid@@=(@@al@@*@@bh@@+@@ah@@*@@bl@@)%@@m64k@@
+return (@@ll@@+@@mid@@*@@m64k@@)%@@m32@@
+end
+local @@decp@@=function(@@tbl@@,@@sd@@)
+local @@st@@=@@sd@@
+local @@st2@@=@@bx@@(@@sd@@,__C9E__)
+local @@pc@@=@@bx@@(@@rs@@(@@sd@@,@@s13@@),__C90__)%@@m256@@
+local @@pp@@=@@bx@@(@@rs@@(@@sd@@,__S21__),__C53__)%@@m256@@
+local @@out@@={}
+for @@i@@=@@one@@,#@@tbl@@ do
+local @@c@@=@@tbl@@[@@i@@]
+@@st@@=@@bx@@(@@st@@,@@ls@@(@@st@@,@@s13@@))
+@@st@@=@@bx@@(@@st@@,@@rs@@(@@st@@,@@s17@@))
+@@st@@=@@bx@@(@@st@@,@@ls@@(@@st@@,@@s5@@))
+@@st2@@=@@mul@@(@@st2@@,@@lcgm@@)
+@@st2@@=(@@st2@@+@@lcgt@@+@@pc@@*@@m257@@)%@@m32@@
+@@st2@@=@@bx@@(@@st2@@,@@rs@@(@@st@@,@@s16@@))
+@@st2@@=@@bx@@(@@st2@@,@@ls@@(@@st2@@,@@s13@@))
+@@st2@@=@@bx@@(@@st2@@,@@rs@@(@@st2@@,@@s17@@))
+@@st2@@=@@bx@@(@@st2@@,@@ls@@(@@pc@@,@@s8@@))
+local @@kb@@=@@bx@@(@@bx@@(@@rs@@(@@st@@,@@s16@@),@@rs@@(@@st@@,@@s8@@)),@@bx@@(@@rs@@(@@st2@@,@@s24@@),@@rs@@(@@st2@@,@@s3@@)))%@@m256@@
+local @@posb@@=(@@i@@*@@c61@@+@@rs@@(@@i@@,@@s4@@)+@@pp@@)%@@m256@@
+local @@r@@=(@@i@@%@@c7@@)+@@one@@
+local @@ad@@=(@@pc@@*@@c29@@+@@c17@@)%@@m256@@
+local @@x@@=@@bx@@(@@c@@,@@pp@@)
+@@x@@=(@@x@@-@@ad@@)%@@m256@@
+@@x@@=@@bor@@(@@rs@@(@@x@@,@@r@@),@@ls@@(@@x@@,@@c8@@-@@r@@))%@@m256@@
+@@x@@=((@@x@@-@@c73@@)*@@cinv@@)%@@m256@@
+local @@p@@=@@bx@@(@@bx@@(@@x@@,@@kb@@),@@posb@@)%@@m256@@
+@@out@@[@@i@@]=@@p@@
+@@pp@@=@@p@@
+@@pc@@=@@c@@
+end
+return @@out@@
+end
+local @@decs@@=function(@@ss@@)
+local @@oo@@=""
+for @@i@@=@@one@@,#@@ss@@,@@two@@ do @@oo@@=@@oo@@..@@chr@@(@@lut@@[@@sub@@(@@ss@@,@@i@@,@@i@@)]*@@m16@@+@@lut@@[@@sub@@(@@ss@@,@@i@@+@@one@@,@@i@@+@@one@@)]) end
+return @@oo@@
+end
+local @@s2f@@=function(@@ssd@@)
+local @@tsd@@=@@bx@@(@@ssd@@,__S2A__)
+@@tsd@@=@@mul@@(@@tsd@@,__S2B__)
+@@tsd@@=@@bor@@(@@ls@@(@@tsd@@,@@s13@@),@@rs@@(@@tsd@@,__S19__))
+@@tsd@@=@@bx@@(@@tsd@@,@@rs@@(@@tsd@@,@@s16@@))
+return @@bor@@(@@tsd@@,@@one@@)
+end
+local @@isc@@=function(@@fn@@)
+if @@fn@@==nil then return true end
 local @@di@@=(debug and debug.info) or (@@genv@@.debug and @@genv@@.debug.info)
 if @@di@@==nil then return true end
 local @@dbl@@=function() end
 local @@okq@@,@@sq@@=pcall(@@di@@,@@dbl@@,"s")
 if @@okq@@ and @@sq@@=="[C]" then return false end
-local @@okv@@,@@srcv@@=pcall(@@di@@,fn,"s")
+local @@okv@@,@@srcv@@=pcall(@@di@@,@@fn@@,"s")
 if not @@okv@@ or @@srcv@@==nil then return true end
 return @@srcv@@=="[C]"
 end
-local @@alpha@@="abcdefghijklmnop"
-local @@lut@@={}
-for @@i@@=@@one@@,#@@alpha@@ do @@lut@@[@@sub@@(@@alpha@@,@@i@@,@@i@@)]=@@i@@-@@one@@ end
-local @@st@@=__SEED__
+local @@strblk@@=@@decs@@("__STRBLK__")
+local @@strwload@@=@@decs@@("__STRWLOAD__")
+local @@seed@@=__SEED__
+local @@seedb@@=@@s2f@@(@@seed@@)
 local @@blob@@="__BLOB__"
+local @@tbl@@={}
+for @@i@@=@@one@@,#@@blob@@,@@two@@ do @@tbl@@[#@@tbl@@+@@one@@]=@@lut@@[@@sub@@(@@blob@@,@@i@@,@@i@@)]*@@m16@@+@@lut@@[@@sub@@(@@blob@@,@@i@@+@@one@@,@@i@@+@@one@@)] end
+local @@mid@@=@@decp@@(@@tbl@@,@@seedb@@)
+local @@ptbl@@=@@decp@@(@@mid@@,@@seed@@)
 local @@out@@={}
-local @@n@@=#@@blob@@
-for @@i@@=@@one@@,@@n@@,@@two@@ do
-@@st@@=@@bx@@(@@st@@,@@ls@@(@@st@@,__S13__))
-@@st@@=@@bx@@(@@st@@,@@rs@@(@@st@@,__S17__))
-@@st@@=@@bx@@(@@st@@,@@ls@@(@@st@@,__S5__))
-local @@byte@@=@@lut@@[@@sub@@(@@blob@@,@@i@@,@@i@@)]*__M16__+@@lut@@[@@sub@@(@@blob@@,@@i@@+@@one@@,@@i@@+@@one@@)]
-@@out@@[#@@out@@+@@one@@]=@@chr@@(@@bx@@(@@byte@@,(@@bx@@(@@rs@@(@@st@@,__S16__),@@rs@@(@@st@@,__S8__))%__M256__)))
-end
-if not @@isc@@(@@lsv@@) then warn("luavault: integrity check failed") return end
-if loadstring~=@@lsv@@ then warn("luavault: integrity check failed") return end
-local @@f@@=@@lsv@@(table.concat(@@out@@))
-if @@f@@ then @@f@@() else warn("luavault: loadstring failed") end
+for @@i@@=@@one@@,#@@ptbl@@ do @@out@@[@@i@@]=@@chr@@(@@ptbl@@[@@i@@]) end
+if not @@isc@@(@@lsv@@) then warn(@@strblk@@) return end
+if loadstring~=@@lsv@@ then warn(@@strblk@@) return end
+local @@f@@=@@lsv@@(@@cat@@(@@out@@))
+if @@f@@ then @@f@@() else warn(@@strwload@@) end
 """
 
 
@@ -292,84 +412,171 @@ local @@two@@=@@one@@+@@one@@
 local @@Pw@@={}@@Pw@@[@@one@@]=@@two@@
 for @@i@@=@@two@@,#"@@A32@@" do @@Pw@@[@@i@@]=@@Pw@@[@@i@@-@@one@@]*@@two@@ end
 local @@chr@@=string.char
+local @@cat@@=table.concat
 local @@genv@@=(getgenv and getgenv()) or _G
 local @@btt@@=@@genv@@["bit"..@@chr@@(__C51__)..@@chr@@(__C50__)] or _G["bit"..@@chr@@(__C51__)..@@chr@@(__C50__)]
 local @@bx@@=@@btt@@.bxor
 local @@ls@@=@@btt@@.lshift
 local @@rs@@=@@btt@@.rshift
+local @@bor@@=@@btt@@.bor
 local @@sub@@=string.sub
 local @@lsv@@=loadstring
-local @@isc@@=function(fn)
-if fn==nil then return true end
+local @@m16@@=__M16__
+local @@m256@@=__M256__
+local @@m64k@@=__M65536__
+local @@m32@@=__M4294967296__
+local @@c61@@=__C61__
+local @@c29@@=__C29__
+local @@c17@@=__C17__
+local @@c73@@=__C73__
+local @@cinv@@=__CINV__
+local @@c7@@=__C7__
+local @@c8@@=__C8__
+local @@s3@@=__S3__
+local @@s4@@=__S4__
+local @@s5@@=__S5__
+local @@s8@@=__S8__
+local @@s13@@=__S13__
+local @@s16@@=__S16__
+local @@s17@@=__S17__
+local @@s24@@=__S24__
+local @@lcgm@@=__LCGM__
+local @@lcgt@@=__LCGT__
+local @@m257@@=__M257__
+local @@alpha@@="abcdefghijklmnop"
+local @@lut@@={}
+for @@i@@=@@one@@,#@@alpha@@ do @@lut@@[@@sub@@(@@alpha@@,@@i@@,@@i@@)]=@@i@@-@@one@@ end
+local @@mul@@=function(@@aa@@,@@bb@@)
+local @@al@@=@@aa@@%@@m64k@@
+local @@ah@@=(@@aa@@-@@al@@)/@@m64k@@
+local @@bl@@=@@bb@@%@@m64k@@
+local @@bh@@=(@@bb@@-@@bl@@)/@@m64k@@
+local @@ll@@=@@al@@*@@bl@@
+local @@mid@@=(@@al@@*@@bh@@+@@ah@@*@@bl@@)%@@m64k@@
+return (@@ll@@+@@mid@@*@@m64k@@)%@@m32@@
+end
+local @@decp@@=function(@@tbl@@,@@sd@@)
+local @@st@@=@@sd@@
+local @@st2@@=@@bx@@(@@sd@@,__C9E__)
+local @@pc@@=@@bx@@(@@rs@@(@@sd@@,@@s13@@),__C90__)%@@m256@@
+local @@pp@@=@@bx@@(@@rs@@(@@sd@@,__S21__),__C53__)%@@m256@@
+local @@out@@={}
+for @@i@@=@@one@@,#@@tbl@@ do
+local @@c@@=@@tbl@@[@@i@@]
+@@st@@=@@bx@@(@@st@@,@@ls@@(@@st@@,@@s13@@))
+@@st@@=@@bx@@(@@st@@,@@rs@@(@@st@@,@@s17@@))
+@@st@@=@@bx@@(@@st@@,@@ls@@(@@st@@,@@s5@@))
+@@st2@@=@@mul@@(@@st2@@,@@lcgm@@)
+@@st2@@=(@@st2@@+@@lcgt@@+@@pc@@*@@m257@@)%@@m32@@
+@@st2@@=@@bx@@(@@st2@@,@@rs@@(@@st@@,@@s16@@))
+@@st2@@=@@bx@@(@@st2@@,@@ls@@(@@st2@@,@@s13@@))
+@@st2@@=@@bx@@(@@st2@@,@@rs@@(@@st2@@,@@s17@@))
+@@st2@@=@@bx@@(@@st2@@,@@ls@@(@@pc@@,@@s8@@))
+local @@kb@@=@@bx@@(@@bx@@(@@rs@@(@@st@@,@@s16@@),@@rs@@(@@st@@,@@s8@@)),@@bx@@(@@rs@@(@@st2@@,@@s24@@),@@rs@@(@@st2@@,@@s3@@)))%@@m256@@
+local @@posb@@=(@@i@@*@@c61@@+@@rs@@(@@i@@,@@s4@@)+@@pp@@)%@@m256@@
+local @@r@@=(@@i@@%@@c7@@)+@@one@@
+local @@ad@@=(@@pc@@*@@c29@@+@@c17@@)%@@m256@@
+local @@x@@=@@bx@@(@@c@@,@@pp@@)
+@@x@@=(@@x@@-@@ad@@)%@@m256@@
+@@x@@=@@bor@@(@@rs@@(@@x@@,@@r@@),@@ls@@(@@x@@,@@c8@@-@@r@@))%@@m256@@
+@@x@@=((@@x@@-@@c73@@)*@@cinv@@)%@@m256@@
+local @@p@@=@@bx@@(@@bx@@(@@x@@,@@kb@@),@@posb@@)%@@m256@@
+@@out@@[@@i@@]=@@p@@
+@@pp@@=@@p@@
+@@pc@@=@@c@@
+end
+return @@out@@
+end
+local @@decs@@=function(@@ss@@)
+local @@oo@@=""
+for @@i@@=@@one@@,#@@ss@@,@@two@@ do @@oo@@=@@oo@@..@@chr@@(@@lut@@[@@sub@@(@@ss@@,@@i@@,@@i@@)]*@@m16@@+@@lut@@[@@sub@@(@@ss@@,@@i@@+@@one@@,@@i@@+@@one@@)]) end
+return @@oo@@
+end
+local @@s2f@@=function(@@ssd@@)
+local @@tsd@@=@@bx@@(@@ssd@@,__S2A__)
+@@tsd@@=@@mul@@(@@tsd@@,__S2B__)
+@@tsd@@=@@bor@@(@@ls@@(@@tsd@@,@@s13@@),@@rs@@(@@tsd@@,__S19__))
+@@tsd@@=@@bx@@(@@tsd@@,@@rs@@(@@tsd@@,@@s16@@))
+return @@bor@@(@@tsd@@,@@one@@)
+end
+local @@isc@@=function(@@fn@@)
+if @@fn@@==nil then return true end
 local @@di@@=(debug and debug.info) or (@@genv@@.debug and @@genv@@.debug.info)
 if @@di@@==nil then return true end
 local @@dbl@@=function() end
 local @@okq@@,@@sq@@=pcall(@@di@@,@@dbl@@,"s")
 if @@okq@@ and @@sq@@=="[C]" then return false end
-local @@okv@@,@@srcv@@=pcall(@@di@@,fn,"s")
+local @@okv@@,@@srcv@@=pcall(@@di@@,@@fn@@,"s")
 if not @@okv@@ or @@srcv@@==nil then return true end
 return @@srcv@@=="[C]"
 end
-local @@alpha@@="abcdefghijklmnop"
-local @@lut@@={}
-for @@i@@=@@one@@,#@@alpha@@ do @@lut@@[@@sub@@(@@alpha@@,@@i@@,@@i@@)]=@@i@@-@@one@@ end
-local @@kb@@="__KEYBLOB__"
-local @@key@@=""
-for @@i@@=@@one@@,#@@kb@@,@@two@@ do @@key@@=@@key@@..@@chr@@(@@lut@@[@@sub@@(@@kb@@,@@i@@,@@i@@)]*__M16__+@@lut@@[@@sub@@(@@kb@@,@@i@@+@@one@@,@@i@@+@@one@@)]) end
-local @@hsvc@@=game:GetService("HttpService")
+local @@fnv0@@=__FNV0__
+local @@pml@@=__PRIMELO__
+local @@pmh@@=__PRIMEHI__
+local @@strblk@@=@@decs@@("__STRBLK__")
+local @@strwconn@@=@@decs@@("__STRWCONN__")
+local @@strwbad@@=@@decs@@("__STRWBAD__")
+local @@strwsess@@=@@decs@@("__STRWSESS__")
+local @@strwload@@=@@decs@@("__STRWLOAD__")
+local @@strsvc@@=@@decs@@("__STRSVC__")
+local @@strana@@=@@decs@@("__STRANA__")
+local @@strply@@=@@decs@@("__STRPLY__")
+local @@strauth@@=@@decs@@("__STRAUTH__")
+local @@strbcnu@@=@@decs@@("__STRBCNU__")
+local @@strunk@@=@@decs@@("__STRUNK__")
+local @@key@@=@@decs@@("__KEYBLOB__")
+local @@hsvc@@=game:GetService(@@strsvc@@)
 local @@ga@@=""
 local @@gb@@=""
 local @@gc@@=""
 pcall(function() if gethwid then @@ga@@=tostring(gethwid()) end end)
-pcall(function() local @@svc@@=game:GetService("RbxAnalyticsService") if @@svc@@ then @@gb@@=tostring(@@svc@@:GetClientId()) end end)
-pcall(function() local @@plr@@=game:GetService("Players").LocalPlayer if @@plr@@ and @@plr@@.UserId then @@gc@@=tostring(@@plr@@.UserId) end end)
+pcall(function() local @@svc@@=game:GetService(@@strana@@) if @@svc@@ then @@gb@@=tostring(@@svc@@:GetClientId()) end end)
+pcall(function() local @@plr@@=game:GetService(@@strply@@).LocalPlayer if @@plr@@ and @@plr@@.UserId then @@gc@@=tostring(@@plr@@.UserId) end end)
 local @@sig@@=@@ga@@.."|"..@@gb@@.."|"..@@gc@@
 local @@non@@=""
 pcall(function() @@non@@=tostring(@@hsvc@@:GenerateGUID(false)) end)
 if @@non@@=="" then @@non@@=@@sig@@..tostring(os.time())..tostring(os.clock()) end
-local @@exname@@="unknown"
+local @@exname@@=@@strunk@@
 pcall(function() if identifyexecutor then @@exname@@=tostring(identifyexecutor()) end end)
-local @@url@@="https://luavalut-auth.vercel.app/api/auth?key="..@@key@@.."&hwid="..@@hsvc@@:UrlEncode(@@sig@@).."&nonce="..@@hsvc@@:UrlEncode(@@non@@).."&ts="..tostring(os.time()).."&exec="..@@hsvc@@:UrlEncode(@@exname@@)
+local @@url@@=@@strauth@@..@@key@@.."&hwid="..@@hsvc@@:UrlEncode(@@sig@@).."&nonce="..@@hsvc@@:UrlEncode(@@non@@).."&ts="..tostring(os.time()).."&exec="..@@hsvc@@:UrlEncode(@@exname@@)
 local @@resp@@=""
 pcall(function() @@resp@@=game:HttpGet(@@url@@) end)
-if type(@@resp@@)~="string" or @@resp@@=="" then warn("luavault: connection failed, run again") return end
+if type(@@resp@@)~="string" or @@resp@@=="" then warn(@@strwconn@@) return end
 local @@nl@@=string.find(@@resp@@,@@chr@@(__C10__),@@one@@,true)
-if not @@nl@@ then warn("luavault: bad response, run again") return end
+if not @@nl@@ then warn(@@strwbad@@) return end
 local @@head@@=@@sub@@(@@resp@@,@@one@@,@@nl@@-@@one@@)
 local @@parts@@={}
 for @@part@@ in string.gmatch(@@head@@,"[^|]+") do @@parts@@[#@@parts@@+@@one@@]=@@part@@ end
 local @@pl@@=@@sub@@(@@resp@@,@@nl@@+@@one@@)
-if @@parts@@[@@one@@]~=("LV"..@@chr@@(__C49__)) or @@parts@@[@@two@@+@@one@@]~=@@non@@ then warn("luavault: session mismatch, run again") return end
+if @@parts@@[@@one@@]~=("LV"..@@chr@@(__C49__)) or @@parts@@[@@two@@+@@one@@]~=@@non@@ then warn(@@strwsess@@) return end
 if @@parts@@[@@two@@]~=@@chr@@(__C49__) then warn(@@pl@@) return end
+local @@seed@@=tonumber(@@parts@@[@@two@@+@@two@@+@@one@@])
 local @@tok@@=@@parts@@[@@two@@+@@two@@+@@two@@]
 local @@want@@=tonumber(@@parts@@[@@two@@+@@two@@+@@two@@+@@one@@])
-local @@bcn@@=function(reason)
-pcall(function() local @@bu@@="https://luavalut-auth.vercel.app/api/beacon?key="..@@key@@.."&hwid="..@@hsvc@@:UrlEncode(@@sig@@).."&nonce="..@@hsvc@@:UrlEncode(@@non@@).."&ts="..tostring(os.time()).."&reason="..reason.."&token="..@@tok@@.."&exec="..@@hsvc@@:UrlEncode(@@exname@@) game:HttpGet(@@bu@@) end)
+local @@bcn@@=function(@@reason@@)
+pcall(function() local @@bu@@=@@strbcnu@@..@@key@@.."&hwid="..@@hsvc@@:UrlEncode(@@sig@@).."&nonce="..@@hsvc@@:UrlEncode(@@non@@).."&ts="..tostring(os.time()).."&reason="..@@reason@@.."&token="..@@tok@@.."&exec="..@@hsvc@@:UrlEncode(@@exname@@) game:HttpGet(@@bu@@) end)
 end
-if not @@isc@@(@@lsv@@) then @@bcn@@("dump") warn("luavault: integrity check failed") return end
-local @@st@@=tonumber(@@parts@@[@@two@@+@@two@@+@@one@@])
-local @@blob@@=@@pl@@
+if not @@isc@@(@@lsv@@) then @@bcn@@("dump") warn(@@strblk@@) return end
+local @@seedb@@=@@s2f@@(@@seed@@)
+local @@tbl@@={}
+for @@i@@=@@one@@,#@@pl@@,@@two@@ do @@tbl@@[#@@tbl@@+@@one@@]=@@lut@@[@@sub@@(@@pl@@,@@i@@,@@i@@)]*@@m16@@+@@lut@@[@@sub@@(@@pl@@,@@i@@+@@one@@,@@i@@+@@one@@)] end
+local @@mid@@=@@decp@@(@@tbl@@,@@seedb@@)
+local @@ptbl@@=@@decp@@(@@mid@@,@@seed@@)
 local @@out@@={}
-local @@n@@=#@@blob@@
-for @@i@@=@@one@@,@@n@@,@@two@@ do
-@@st@@=@@bx@@(@@st@@,@@ls@@(@@st@@,__S13__))
-@@st@@=@@bx@@(@@st@@,@@rs@@(@@st@@,__S17__))
-@@st@@=@@bx@@(@@st@@,@@ls@@(@@st@@,__S5__))
-local @@byte@@=@@lut@@[@@sub@@(@@blob@@,@@i@@,@@i@@)]*__M16__+@@lut@@[@@sub@@(@@blob@@,@@i@@+@@one@@,@@i@@+@@one@@)]
-@@out@@[#@@out@@+@@one@@]=@@chr@@(@@bx@@(@@byte@@,(@@bx@@(@@rs@@(@@st@@,__S16__),@@rs@@(@@st@@,__S8__))%__M256__)))
-end
-local @@src@@=table.concat(@@out@@)
-local @@hh@@=__FNV0__
+for @@i@@=@@one@@,#@@ptbl@@ do @@out@@[@@i@@]=@@chr@@(@@ptbl@@[@@i@@]) end
+local @@src@@=@@cat@@(@@out@@)
+local @@hh@@=@@fnv0@@
 for @@i@@=@@one@@,#@@src@@ do
 @@hh@@=@@bx@@(@@hh@@,string.byte(@@src@@,@@i@@))
-local @@al@@=@@hh@@%__M65536__
-local @@ah@@=(@@hh@@-@@al@@)/__M65536__
-@@hh@@=(@@al@@*__PRIMELO__+((@@al@@*__PRIMEHI__+@@ah@@*__PRIMELO__)%__M65536__)*__M65536__)%__M4294967296__
+local @@al@@=@@hh@@%@@m64k@@
+local @@ah@@=@@hh@@-@@al@@
+@@ah@@=@@ah@@/@@m64k@@
+@@hh@@=(@@al@@*@@pml@@+((@@al@@*@@pmh@@+@@ah@@*@@pml@@)%@@m64k@@)*@@m64k@@)%@@m32@@
 end
-if @@hh@@~=@@want@@ then @@bcn@@("tamper") warn("luavault: integrity check failed") return end
-if loadstring~=@@lsv@@ then @@bcn@@("dump") warn("luavault: integrity check failed") return end
+if @@hh@@~=@@want@@ then @@bcn@@("tamper") warn(@@strblk@@) return end
+if loadstring~=@@lsv@@ then @@bcn@@("dump") warn(@@strblk@@) return end
 local @@f@@=@@lsv@@(@@src@@)
-if @@f@@ then @@f@@() else warn("luavault: loadstring failed") end
+if @@f@@ then @@f@@() else warn(@@strwload@@) end
 """
 
 
@@ -391,6 +598,26 @@ def _lv_consts(txt):
         .replace("__S16__", _lv_expr(16))
         .replace("__S8__", _lv_expr(8))
         .replace("__M256__", _lv_expr(256))
+        .replace("__C9E__", _lv_expr(2654435769))
+        .replace("__C90__", _lv_expr(90))
+        .replace("__C53__", _lv_expr(53))
+        .replace("__C61__", _lv_expr(61))
+        .replace("__C29__", _lv_expr(29))
+        .replace("__C17__", _lv_expr(17))
+        .replace("__C73__", _lv_expr(73))
+        .replace("__CINV__", _lv_expr(13))
+        .replace("__C7__", _lv_expr(7))
+        .replace("__C8__", _lv_expr(8))
+        .replace("__S3__", _lv_expr(3))
+        .replace("__S4__", _lv_expr(4))
+        .replace("__S19__", _lv_expr(19))
+        .replace("__S21__", _lv_expr(21))
+        .replace("__S24__", _lv_expr(24))
+        .replace("__M257__", _lv_expr(257))
+        .replace("__LCGM__", _lv_expr(1664525))
+        .replace("__LCGT__", _lv_expr(1013904223))
+        .replace("__S2A__", _lv_expr(2246822507))
+        .replace("__S2B__", _lv_expr(3266489909))
         .replace("__A32__", "a" * 32)
         .replace("@@A32@@", "a" * 32))
 
@@ -411,6 +638,34 @@ def _lv_present(code, key_str):
     return chr(10).join(parts) + chr(10)
 
 
+def _lv_strblob(s):
+    return _lv_letters(str(s).encode("utf-8"))
+
+
+def _lv_wrap(chunk, key_str):
+    chunk = str(chunk or "")
+    hdr = "-- luavault v1.1 best panel bot"
+    if chunk.startswith(hdr):
+        chunk = chunk[len(hdr):].lstrip("\n")
+    else:
+        chunk = chunk.lstrip("\n")
+    lvl = 0
+    while ("]" + ("=" * lvl) + "]") in chunk:
+        lvl += 1
+    ob = "[" + ("=" * lvl) + "["
+    cb = "]" + ("=" * lvl) + "]"
+    k = "".join(ch for ch in str(key_str or "") if ch.isalnum() or ch in "-_")
+    q = chr(34)
+    if not chunk.endswith("\n"):
+        chunk += "\n"
+    parts = [hdr,
+             "local script = " + ob + chr(10) + chunk + cb,
+             "local key = " + q + k + q,
+             "local obf = " + q + "luavault v1.1" + q,
+             "loadstring(script)()"]
+    return chr(10).join(parts) + chr(10)
+
+
 def _lv_fnv(data):
     h = 2166136261
     for b in data:
@@ -425,14 +680,29 @@ def _lv_token(key, nonce, hwid_hash):
 
 def _lv_encrypt(code, key, hwid_hash, nonce=""):
     seed = _lv_seed(key, hwid_hash, nonce)
-    enc = _lv_xs_bytes(_lv_present(code, key).encode("utf-8"), seed)
-    txt = _LV_STUB.replace("__SEED__", _lv_expr(seed)).replace("__BLOB__", _lv_letters(enc))
-    return _lv_apply(_lv_consts(txt), _lv_names())
+    enc = _lv_enc_bytes(_lv_present(code, key).encode("utf-8"), seed)
+    txt = (_LV_STUB.replace("__SEED__", _lv_expr(seed)).replace("__BLOB__", _lv_letters(enc))
+           .replace("__STRBLK__", _lv_strblob("https://blocked"))
+           .replace("__STRWLOAD__", _lv_strblob("luavault: loadstring failed")))
+    return _lv_wrap(_lv_apply(_lv_consts(txt), _lv_names()), key)
+
 
 
 def _lv_loader(key):
-    txt = _LV_LOADER.replace("__KEYBLOB__", _lv_letters(str(key or "").encode("utf-8")))
-    return _lv_apply(_lv_consts(txt), _lv_names())
+    txt = (_LV_LOADER.replace("__KEYBLOB__", _lv_letters(str(key or "").encode("utf-8")))
+           .replace("__STRBLK__", _lv_strblob("https://blocked"))
+           .replace("__STRWCONN__", _lv_strblob("luavault: connection failed, run again"))
+           .replace("__STRWBAD__", _lv_strblob("luavault: bad response, run again"))
+           .replace("__STRWSESS__", _lv_strblob("luavault: session mismatch, run again"))
+           .replace("__STRWLOAD__", _lv_strblob("luavault: loadstring failed"))
+           .replace("__STRSVC__", _lv_strblob("HttpService"))
+           .replace("__STRANA__", _lv_strblob("RbxAnalyticsService"))
+           .replace("__STRPLY__", _lv_strblob("Players"))
+           .replace("__STRAUTH__", _lv_strblob("https://luavalut-auth.vercel.app/api/auth?key="))
+           .replace("__STRBCNU__", _lv_strblob("https://luavalut-auth.vercel.app/api/beacon?key="))
+           .replace("__STRUNK__", _lv_strblob("unknown")))
+    return _lv_wrap(_lv_apply(_lv_consts(txt), _lv_names()), key)
+
 
 
 @app.get("/api/auth")
@@ -493,7 +763,7 @@ def api_auth(request: Request, key: str = "", hwid: str = "", nonce: str = "", t
     _csum = _lv_fnv(_presented.encode("utf-8"))
     _token = _lv_token(key, nonce, hwid_hash)
     _LV_TOKENS[_token] = (key, hwid_hash, now + 600)
-    blob = _lv_letters(_lv_xs_bytes(_presented.encode("utf-8"), seed))
+    blob = _lv_letters(_lv_enc_bytes(_presented.encode("utf-8"), seed))
     return frame(True, blob, seed, _token, _csum)
 
 
