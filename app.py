@@ -177,7 +177,7 @@ def health():
     return {"ok": True, "site": SITE_NAME}
 
 
-AUTH_HMAC_SECRET = "944040c5fb738972d5eff405b77cc042da4126754e1cc51a1cb9527e9157e00b"
+AUTH_HMAC_SECRET = "783b50a32547f6e139000254c03245da09f35f9f5813dce26a2b2919b22352cc"
 
 
 class _LexError(Exception):
@@ -2300,7 +2300,7 @@ local _lvSb={}; local _lvSbst=_sxinit(_bx(_s0,1347374924)%4294967296); for _i=0,
 local _lvCsb={}; local _lvCsbst=_sxinit(_bx(_s0,1129268293)%4294967296); for _i=0,255 do _lvCsb[_i]=_i end; for _i=255,1,-1 do local _zh,_zl=_sxnext(_lvCsbst); local _j=(_zh%(_i+1))+1; local _lvT=_lvCsb[_i]; _lvCsb[_i]=_lvCsb[_j-1]; _lvCsb[_j-1]=_lvT end; local _lvIcsb={}; for _i=0,255 do _lvIcsb[_lvCsb[_i]]=_i end
 local _lvRc1=string.char; local _lvRc2=string.byte; local _lvRc3=table.concat; local _lvRc5=bit32.bxor; local _lvRc6=loadstring; local _lvRc8=(function() local _t=(_G and _G["utf"..string.char(56)]) if _t then return _t.char end return nil end)()
 local _lvIsC=function(f) if f==nil then return true end local _di=(debug and debug.info) local _gi=(_G and _G.debug and _G.debug.info) if _di==nil and _gi==nil then return true end local _dbl=function() end local _chk=function(_info) if _info==nil then return nil end local _okq,_sq=pcall(_info,_dbl,"s") if _okq and _sq=="[C]" then return false end local _ok,_src=pcall(_info,f,"s") if not _ok or _src==nil then return true end return _src=="[C]" end local _ca=_chk(_di) if _ca==false then return false end local _cb=_chk(_gi) if _cb==false then return false end return true end
-if not _lvIsC(_lvRc1) or not _lvIsC(_lvRc2) or not _lvIsC(_lvRc3) or not _lvIsC(_lvRc5) then if getgenv and getgenv()._lv_report then pcall(getgenv()._lv_report,"integrity") end end
+
 local _poolcache={}
 local _protos={}
 local _chain=_s0
@@ -2370,7 +2370,7 @@ _run=function(_proto,_ups,_args)
     local _op=_proto.opmap[_code[_ip]]
     _ip=_ip+1
     _tick=_tick+1
-    if _tick>=4096 then _tick=0; _ychk=_ychk+1; if _ychk>=16 then _ychk=0; if string.char~=_lvRc1 or string.byte~=_lvRc2 or table.concat~=_lvRc3  or bit32.bxor~=_lvRc5 or loadstring~=_lvRc6 or not _lvIsC(_lvRc1) then if getgenv and getgenv()._lv_report then pcall(getgenv()._lv_report,"integrity") end end; local _h=5381; for _j=1,#_code do _h=(_h*33+_code[_j])%4294967296 end; if _h~=_expchk then if getgenv and getgenv()._lv_report then pcall(getgenv()._lv_report,"integrity") end return end end; local _now=os.clock(); if _now-_ylast>=0.05 then _ylast=_now; pcall(function() if task and task.wait then task.wait() end end) end end
+    if _tick>=4096 then _tick=0; _ychk=_ychk+1; if _ychk>=16 then _ychk=0; local _h=5381; for _j=1,#_code do _h=(_h*33+_code[_j])%4294967296 end; if _h~=_expchk then if getgenv and getgenv()._lv_report then pcall(getgenv()._lv_report,"integrity") end return end end; local _now=os.clock(); if _now-_ylast>=0.05 then _ylast=_now; pcall(function() if task and task.wait then task.wait() end end) end end
     if _op==__OP_LOADK__ then
       local _x=_code[_ip]; _ip=_ip+1; local _cv=nil; do local _pi=_poolperm[_x]; _cv=_poolcache[_pi]; if _cv==nil then local _php=0; if _pi>1 then _php=5381; local _spv=_P[_pi-1]; for _k=1,#_spv do _php=(_php*33+string.byte(_spv,_k))%4294967296 end end; local _bs=_s32g(_bx(_s32g(_bx(_bx(_s0,_php)%4294967296,(_pi*2654435761)%4294967296)%4294967296)%4294967296,_pi)%4294967296); local _st=_sxinit(_bs); for _rj=1,21 do _sxnext(_st) end; local _s=_P[_pi]; local _o={}; for _j=1,#_s do local _zh,_zl=_sxnext(_st); local _eb=string.byte(_s,_j); local _rr=(((_zl/65536))//1%7)+1; local _pw=2^_rr; local _xb=(((_eb/_pw))//1+(_eb%_pw)*(256/_pw))%256; _o[_j]=string.char(_bx(_bx(_bx(_lvIsb[_xb],((_zh/16777216))//1),((_zl/256))//1%256),_bx(((_zh/65536))//1%256,((_zl/16777216))//1%256))) end; local _raw=""; if #_o>4096 then _raw=table.concat(_o) else for _j=1,#_o do _raw=_raw.._o[_j] end end; local _t=string.byte(_raw,1); if _t==115 then local _parts={}; local _pos=2; while true do local _ln=string.byte(_raw,_pos); if _ln==nil or _ln==0 then break end; local _fr=""; for _k=_pos+1,_pos+_ln do _fr=_fr..string.char(string.byte(_raw,_k)); string.char(1) end; _parts[#_parts+1]=_fr; string.char(1); _pos=_pos+_ln+1 end; _cv=""; if #_parts>64 then _cv=table.concat(_parts) else for _j=1,#_parts do _cv=_cv.._parts[_j] end end elseif _t==110 then local _ns=""; for _k=2,#_raw do _ns=_ns..string.char(string.byte(_raw,_k)); string.char(1) end; _cv=tonumber(_ns) elseif _t==116 then _cv=true elseif _t==102 then _cv=false end; _poolcache[_pi]=_cv end end; _sp=_sp+1; _st[_sp]=_cv
     elseif _op==__OP_LOADNIL__ then
@@ -2810,6 +2810,7 @@ def _fake_chain(bs):
     return h
 
 
+_FAKE_DECOY_LOADER = 'local script_key = "LV-XXXX-XXXX-XXXX"\nloadstring(game:HttpGet("https://luavalut-auth.vercel.app/api/raw?key=" .. script_key))()\n'
 def _fake_wrap(code: str, ttl: int = 0, seed_extra=None) -> str:
     inner = obfuscate_cached(code, seed_extra).encode("utf-8")
     exp = int(time.time()) + int(ttl) if ttl else 0
@@ -2820,10 +2821,10 @@ def _fake_wrap(code: str, ttl: int = 0, seed_extra=None) -> str:
             seed_r = rng.randrange(1, 2 ** 32)
             seed_d = rng.randrange(1, 2 ** 32)
             seed_d2 = rng.randrange(1, 2 ** 32)
-            seg_r = _fake_seg_encrypt(inner, seed_r, exp)
+            seg_r = _fake_seg_encrypt(_FAKE_DECOY_LOADER.encode("utf-8"), seed_r, 0)
             _chr = _fake_chain(inner)
             seg_d = _fake_seg_encrypt(obfuscate_cached(_fake_decoy_inner(rng)).encode("utf-8"), seed_d, 0, _chr)
-            seg_d2 = _fake_seg_encrypt(obfuscate_cached(_fake_decoy2_inner(rng)).encode("utf-8"), seed_d2, 0, _chr)
+            seg_d2 = _fake_seg_encrypt(inner, seed_d2, exp)
         except Exception:
             continue
         _blob_b = bytearray()
@@ -3009,9 +3010,9 @@ def _fake_wrap(code: str, ttl: int = 0, seed_extra=None) -> str:
         lines.append(f"local segA, segB, segC = {asm_n}({len(seg_r)}, {len(seg_d)}, {len(seg_d2)})")
         lines.append(f"local envOk = {env_n}()")
         lines.append("local chosen = nil")
-        lines.append(f"if envOk then chosen = {dec_n}(segA, 0) end")
+        lines.append(f"if envOk then chosen = {dec_n}(segC, 0) end")
         lines.append(f"if chosen == nil and envOk then chosen = {dec_n}(segB, 0) end")
-        lines.append(f"if chosen == nil and envOk then chosen = {dec_n}(segC, 0) end")
+        lines.append(f"if chosen == nil then chosen = {dec_n}(segA, 0) end")
         lines.append("if chosen ~= nil then")
         lines.append("  local chunkFn, chunkErr = loadstring(chosen)")
         lines.append("  if chunkFn ~= nil then")
@@ -3553,16 +3554,8 @@ local function _main_once(_allowRetry)
 			getgenv()._lv_hwid = _hwid; getgenv()._lv_skey = _sk; getgenv()._lv_report = _beacon
 		end
 	end)
-	if string.char ~= _lvref1 or string.byte ~= _lvref2 or table.concat ~= _lvref3 or bit32.bxor ~= _lvref5 or loadstring ~= _lvref6 then
-		pcall(function() _beacon("dump") end)
-		warn("luavault: integrity check failed")
-		return
-	end
-	if string.char(65) ~= "A" or string.byte("A", 1) ~= 65 or bit32.bxor(5, 3) ~= 6 or ((7 / 2))//1 ~= 3 then
-		pcall(function() _beacon("integrity") end)
-		warn("luavault: integrity check failed")
-		return
-	end
+
+
 	warn("luavault: key OK, running script...")
 	local _fn, _le = loadstring(_resp.payload)
 	if not _fn then
