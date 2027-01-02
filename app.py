@@ -2791,7 +2791,7 @@ def _lv_names():
     rng = secrets.SystemRandom()
     need = ["one", "two", "Pw", "chr", "genv", "btt", "bx", "ls", "rs", "sub", "alpha", "lut", "st", "blob", "out", "n", "i", "byte", "f",
             "kb", "key", "ga", "gb", "gc", "svc", "plr", "sig", "non", "exname", "hsvc", "url", "resp", "nl", "head", "parts", "part", "pl", "isc", "di", "dbl", "okq", "sq", "okv", "srcv", "lsv", "bcn", "tok", "want", "hh", "al", "ah", "src", "bu",
-            "cat", "bor", "mul", "decp", "decs", "s2f", "seed", "seedb", "tsd", "ssd", "ss", "oo", "tbl", "sd", "st2", "pc", "pp", "c", "posb", "r", "ad", "x", "p", "aa", "bb", "bl", "bh", "ll", "mid", "fn", "reason", "fnv0", "pml", "pmh", "sta", "st2a", "pca", "ppa", "stb", "st2b", "pcb", "ppb", "bi", "gi", "gu", "oki", "inf", "oku", "ups", "stc", "st2c", "pcc", "ppc", "seedc", "std", "st2d", "pcd", "ppd", "seedd", "hi", "lo", "n97",
+            "cat", "bor", "mul", "decp", "decs", "s2f", "seed", "seedb", "tsd", "ssd", "ss", "oo", "tbl", "sd", "st2", "pc", "pp", "c", "posb", "r", "ad", "x", "p", "aa", "bb", "bl", "bh", "ll", "mid", "fn", "reason", "fnv0", "pml", "pmh", "sta", "st2a", "pca", "ppa", "stb", "st2b", "pcb", "ppb", "bi", "gi", "gu", "oki", "inf", "oku", "ups", "stc", "st2c", "pcc", "ppc", "seedc", "std", "st2d", "pcd", "ppd", "seedd", "hi", "lo", "n97", "mode", "fb",
             "m16", "m256", "m64k", "m32", "c61", "c29", "c17", "c73", "cinv", "c7", "c8", "s3", "s4", "s5", "s8", "s13", "s16", "s17", "s24", "lcgm", "lcgt", "m257",
             "strblk", "strwconn", "strwbad", "strwsess", "strwload", "strsvc", "strana", "strply", "strauth", "strbcnu", "strunk", "ptbl", "lcglo", "lcghi", "s2lo", "s2hi"]
     used = set(_LV_KW)
@@ -3225,6 +3225,18 @@ if @@parts@@[@@two@@]~=@@chr@@(__C49__) then warn(@@strwbad@@) return end
 local @@seed@@=tonumber(@@parts@@[@@two@@+@@two@@+@@one@@])
 local @@tok@@=@@parts@@[@@two@@+@@two@@+@@two@@]
 local @@want@@=tonumber(@@parts@@[@@two@@+@@two@@+@@two@@+@@one@@])
+local @@mode@@=@@parts@@[@@two@@+@@two@@+@@two@@+@@two@@]
+if @@mode@@=="nb" then
+local @@fb@@=@@fnv0@@
+for @@i@@=@@one@@,#@@sig@@ do
+@@fb@@=@@bx@@(@@fb@@,string.byte(@@sig@@,@@i@@))
+local @@al@@=@@fb@@%@@m64k@@
+local @@ah@@=@@fb@@-@@al@@
+@@ah@@=@@ah@@/@@m64k@@
+@@fb@@=(@@al@@*@@pml@@+((@@al@@*@@pmh@@+@@ah@@*@@pml@@)%@@m64k@@)*@@m64k@@)%@@m32@@
+end
+@@seed@@=@@bx@@(@@seed@@,@@fb@@)
+end
 local @@bcn@@=function(@@reason@@)
 pcall(function() local @@bu@@=@@strbcnu@@..@@key@@.."&hwid="..@@hsvc@@:UrlEncode(@@sig@@).."&nonce="..@@hsvc@@:UrlEncode(@@non@@).."&ts="..tostring(os.time()).."&reason="..@@reason@@.."&token="..@@tok@@.."&exec="..@@hsvc@@:UrlEncode(@@exname@@) game:HttpGet(@@bu@@) end)
 end
@@ -3709,7 +3721,7 @@ def _lv_keyseed(key_str):
     return (h | 1) & 0xFFFFFFFF
 
 
-_FAKE_TXT = 'local lol = "he want deobf lol😂😂😂"\n\nlocal script = "raw link !"\n\nlocal url = "https://luavalut-auth.vercel.app/"\n\nlocal version = "v1.1"\n\nlocal what = "can’t deobf 😂"'
+_FAKE_TXT = 'local lol = "u can\'t deobf"'
 
 
 def _lv_wrap(chunk, key_str):
@@ -3826,8 +3838,8 @@ def api_auth(request: Request, key: str = "", hwid: str = "", nonce: str = "", t
     signals = str(hwid or "")[:512]
     hwid_hash = hashlib.sha256(signals.encode("utf-8", "ignore")).hexdigest() if signals else ""
 
-    def frame(ok, body, seed=0, token="0", csum=0):
-        return PlainTextResponse("LV1|" + ("1" if ok else "0") + "|" + nonce + "|" + str(now) + "|" + str(int(seed)) + "|" + str(token) + "|" + str(int(csum)) + chr(10) + str(body), headers={"Cache-Control": "no-store"})
+    def frame(ok, body, seed=0, token="0", csum=0, mode="vm"):
+        return PlainTextResponse("LV1|" + ("1" if ok else "0") + "|" + nonce + "|" + str(now) + "|" + str(int(seed)) + "|" + str(token) + "|" + str(int(csum)) + "|" + str(mode) + chr(10) + str(body), headers={"Cache-Control": "no-store"})
 
     def fail(msg):
         return frame(False, msg, 0)
@@ -3880,8 +3892,10 @@ def api_auth(request: Request, key: str = "", hwid: str = "", nonce: str = "", t
     _csum = _lv_fnv(_vm.encode("utf-8"))
     _token = _lv_token(key, nonce, hwid_hash)
     _LV_TOKENS[_token] = (key, hwid_hash, now + 600)
-    blob = _lv_letters(_lv_enc_bytes(_vm.encode("utf-8"), seed))
-    return frame(True, blob, seed, _token, _csum)
+    _native = len(str(script["code"] or "").encode("utf-8", "ignore")) > 6000
+    _enc_seed = (seed ^ _lv_fnv(str(signals or "").encode("utf-8", "ignore"))) if _native else seed
+    blob = _lv_letters(_lv_enc_bytes(_vm.encode("utf-8"), _enc_seed))
+    return frame(True, blob, seed, _token, _csum, "nb" if _native else "vm")
 
 
 
