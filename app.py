@@ -13,6 +13,7 @@ from datetime import datetime, timezone
 
 from fastapi import Body, Depends, FastAPI, HTTPException, Request
 from fastapi.responses import PlainTextResponse
+from cryptography.hazmat.primitives.ciphers.aead import ChaCha20Poly1305
 
 BOT_API_KEY = "c5b90e6b9565b603b1119aa4c28f5f1194a87553e1012a8d"
 SITE_NAME = "MyScripts"
@@ -24,6 +25,9 @@ KEYS_DB = {}
 NOTICES = []
 SCRIPTS = {}
 BLACKLIST = set()
+_LV_SESSIONS = {}
+_LV_FAILS = {}
+_LV_AUDIT = []
 BOT_STATE = {}
 WEBHOOK = {"url": ""}
 
@@ -41,6 +45,7 @@ def save_all():
             "bot_state": BOT_STATE,
             "webhook": WEBHOOK,
             "notices": NOTICES,
+            "lv_audit": _LV_AUDIT[-2000:],
         }
         with open(DATA_FILE, "w", encoding="utf-8") as f:
             json.dump(data, f)
@@ -58,6 +63,7 @@ def load_all():
         BLACKLIST.update(data.get("blacklist") or [])
         NOTICES.extend(data.get("notices") or [])
         BOT_STATE = data.get("bot_state") or {}
+        _LV_AUDIT.extend(data.get("lv_audit") or [])
         WEBHOOK = data.get("webhook") or {"url": ""}
     except Exception:
         pass
@@ -2799,7 +2805,7 @@ def _lv_names():
             "kb", "key", "ga", "gb", "gc", "svc", "plr", "sig", "non", "exname", "hsvc", "url", "resp", "nl", "head", "parts", "part", "pl", "isc", "di", "dbl", "okq", "sq", "okv", "srcv", "lsv", "bcn", "tok", "want", "hh", "al", "ah", "src", "bu",
             "cat", "bor", "mul", "decp", "decs", "s2f", "seed", "seedb", "tsd", "ssd", "ss", "oo", "tbl", "sd", "st2", "pc", "pp", "c", "posb", "r", "ad", "x", "p", "aa", "bb", "bl", "bh", "ll", "mid", "fn", "reason", "fnv0", "pml", "pmh", "sta", "st2a", "pca", "ppa", "stb", "st2b", "pcb", "ppb", "bi", "gi", "gu", "oki", "inf", "oku", "ups", "stc", "st2c", "pcc", "ppc", "seedc", "std", "st2d", "pcd", "ppd", "seedd", "ste", "st2e", "pce", "ppe", "seede", "hi", "lo", "n97", "mode", "fb", "kdi", "kdx", "df", "kst", "ki", "j", "kl1", "kl2", "kl3", "kl4", "kl5", "kl6", "kl7", "kl8", "kl9", "stg", "st2g", "pcg", "ppg", "seedg", "sth", "st2h", "pch", "pph", "seedh", "sti", "st2i", "pci", "ppi", "seedi", "stj", "st2j", "pcj", "ppj", "seedj", "stk", "st2k", "pck", "ppk", "seedk", "stl", "st2l", "pcl", "ppl", "seedl",  "stf", "st2f", "pcf", "ppf", "seedf",
             "m16", "m256", "m64k", "m32", "c61", "c29", "c17", "c73", "cinv", "c7", "c8", "s3", "s4", "s5", "s8", "s13", "s16", "s17", "s24", "lcgm", "lcgt", "m257",
-            "strblk", "strwconn", "strwbad", "strwsess", "strwload", "strsvc", "strana", "strply", "strauth", "strbcnu", "strunk", "ptbl", "lcglo", "lcghi", "s2lo", "s2hi"]
+            "strblk", "strwconn", "strwbad", "strwsess", "strwload", "strsvc", "strana", "strply", "strauth", "strbcnu", "strunk", "strchnk", "jti", "expv", "varid", "nch", "skey", "non12", "tagh", "ctr", "macf", "cv", "mv", "md", "mo", "mh", "lane", "hx", "sh", "k", "e", "pw", "nib", "ci", "chu", "chres", "chok", "inner", "iscv", "aeadf", "ct", "aad", "tb", "ptbl", "lcglo", "lcghi", "s2lo", "s2hi"]
     used = set(_LV_KW)
     out = {}
     for logical in need:
@@ -3450,6 +3456,7 @@ local @@strply@@=@@decs@@("__STRPLY__")
 local @@strauth@@=@@decs@@("__STRAUTH__")
 local @@strbcnu@@=@@decs@@("__STRBCNU__")
 local @@strunk@@=@@decs@@("__STRUNK__")
+local @@strchnk@@=@@decs@@("__STRCHNK__")
 local @@key@@=@@decs@@("__KEYBLOB__")
 local @@hsvc@@=game:GetService(@@strsvc@@)
 local @@ga@@=""
@@ -3473,30 +3480,278 @@ if not @@nl@@ then warn(@@strwbad@@) return end
 local @@head@@=@@sub@@(@@resp@@,@@one@@,@@nl@@-@@one@@)
 local @@parts@@={}
 for @@part@@ in string.gmatch(@@head@@,"[^|]+") do @@parts@@[#@@parts@@+@@one@@]=@@part@@ end
+if @@parts@@[@@one@@]~=("LV"..@@chr@@(__C50__)) then warn(@@strwbad@@) return end
+local @@mode@@=@@parts@@[@@two@@+@@two@@+@@two@@]
+local @@want@@=tonumber(@@parts@@[@@two@@+@@two@@+@@two@@+@@two@@+@@two@@])
+local @@tok@@=@@parts@@[@@two@@+@@two@@+@@two@@+@@two@@+@@one@@]
+@@head@@=@@parts@@[@@two@@]
+@@non@@=@@decs@@(@@parts@@[@@two@@+@@two@@+@@two@@+@@one@@])
+@@sig@@=@@decs@@(@@parts@@[@@two@@+@@two@@+@@two@@+@@two@@])
 local @@pl@@=@@sub@@(@@resp@@,@@nl@@+@@one@@)
-if @@parts@@[@@one@@]~=("LV"..@@chr@@(__C49__)) or @@parts@@[@@two@@+@@one@@]~=@@non@@ then warn(@@strwsess@@) return end
-if @@parts@@[@@two@@]~=@@chr@@(__C49__) then warn(@@strwbad@@) return end
-local @@seed@@=tonumber(@@parts@@[@@two@@+@@two@@+@@one@@])
-local @@tok@@=@@parts@@[@@two@@+@@two@@+@@two@@]
-local @@want@@=tonumber(@@parts@@[@@two@@+@@two@@+@@two@@+@@one@@])
-local @@mode@@=@@parts@@[@@two@@+@@two@@+@@two@@+@@two@@]
-local @@kdi@@=@@key@@.."|"..@@non@@.."|"..@@sig@@
-local @@kdx@@=@@fnv0@@
-for @@i@@=@@one@@,#@@kdi@@ do
-@@kdx@@=@@mul@@(@@bx@@(@@kdx@@,string.byte(@@kdi@@,@@i@@)),__FNVPRIME__)
+local @@seed@@=@@one@@
+do
+local aeadf=function(ct,skey,non12,aad,tagh)
+-- Pure-Luau ChaCha20-Poly1305 (RFC 8439), arithmetic only (no bit32 ops except bxor via BX).
+local M32 = 4294967296
+local B13 = 8192
+
+local function rotl(x, n)
+  local p = 1
+  for _ = 1, n do p = p * 2 end
+  local q = 1
+  for _ = 1, 32 - n do q = q * 2 end
+  return (x * p + x // q) % M32
 end
-for @@i@@=@@one@@,@@Pw@@[#"aaaaaaaaaaaa"] do
-@@kdx@@=@@bx@@(@@kdx@@,string.byte(@@kdi@@,(@@i@@%#@@kdi@@)+@@one@@))
-@@kdx@@=@@bx@@(@@kdx@@,@@rs@@(@@kdx@@,@@s16@@))
-@@kdx@@=@@mul@@(@@kdx@@,__KDFM1__)
-@@kdx@@=@@bx@@(@@kdx@@,@@rs@@(@@kdx@@,@@s13@@))
-@@kdx@@=@@mul@@(@@kdx@@,__KDFM2__)
+
+local function le32(b, i)
+  return b[i] + b[i + 1] * 256 + b[i + 2] * 65536 + b[i + 3] * 16777216
 end
-@@seed@@=@@bor@@(@@kdx@@,@@one@@)
+
+local function str2tbl(s)
+  local t = {}
+  for i = 1, #s do t[i] = string.byte(s, i) end
+  return t
+end
+
+local function tbl2str(t)
+  local parts = {}
+  for i = 1, #t do parts[i] = string.char(t[i]) end
+  return table.concat(parts)
+end
+
+local function qr(s, a, b, c, d)
+  s[a] = (s[a] + s[b]) % M32; s[d] = @@bx@@(s[d], s[a]); s[d] = rotl(s[d], 16)
+  s[c] = (s[c] + s[d]) % M32; s[b] = @@bx@@(s[b], s[c]); s[b] = rotl(s[b], 12)
+  s[a] = (s[a] + s[b]) % M32; s[d] = @@bx@@(s[d], s[a]); s[d] = rotl(s[d], 8)
+  s[c] = (s[c] + s[d]) % M32; s[b] = @@bx@@(s[b], s[c]); s[b] = rotl(s[b], 7)
+end
+
+local function chacha_block(keyT, nonceT, counter)
+  local st = {
+    0x61707865, 0x3320646e, 0x79622d32, 0x6b206574,
+    le32(keyT, 1), le32(keyT, 5), le32(keyT, 9), le32(keyT, 13),
+    le32(keyT, 17), le32(keyT, 21), le32(keyT, 25), le32(keyT, 29),
+    counter % M32, le32(nonceT, 1), le32(nonceT, 5), le32(nonceT, 9),
+  }
+  local init = {}
+  for i = 1, 16 do init[i] = st[i] end
+  for _ = 1, 10 do
+    qr(st, 1, 5, 9, 13); qr(st, 2, 6, 10, 14); qr(st, 3, 7, 11, 15); qr(st, 4, 8, 12, 16)
+    qr(st, 1, 6, 11, 16); qr(st, 2, 7, 12, 13); qr(st, 3, 8, 9, 14); qr(st, 4, 5, 10, 15)
+  end
+  local out = {}
+  for i = 1, 16 do
+    local w = (st[i] + init[i]) % M32
+    out[(i - 1) * 4 + 1] = w % 256
+    out[(i - 1) * 4 + 2] = (w // 256) % 256
+    out[(i - 1) * 4 + 3] = (w // 65536) % 256
+    out[(i - 1) * 4 + 4] = (w // 16777216) % 256
+  end
+  return out
+end
+
+-- Poly1305 with 13-bit limbs (exact in doubles).
+local function norm10(t, fold)
+  for _ = 1, 6 do
+    local any = false
+    for i = 1, 9 do
+      local c = t[i] // B13
+      if c ~= 0 then t[i] = t[i] - c * B13; t[i + 1] = t[i + 1] + c; any = true end
+    end
+    local c = t[10] // B13
+    if c ~= 0 then
+      t[10] = t[10] - c * B13
+      if fold then t[1] = t[1] + c * 5 end
+      any = true
+    end
+    if not any then break end
+  end
+  return t
+end
+
+local function bytes2limbs(b, first, count)
+  local t = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0}
+  for k = first + count - 1, first, -1 do
+    local carry = b[k] or 0
+    for i = 1, 10 do
+      local v = t[i] * 256 + carry
+      t[i] = v % B13
+      carry = v // B13
+    end
+  end
+  return t
+end
+
+local function limbs2bytes(t)
+  local a = {t[1], t[2], t[3], t[4], t[5], t[6], t[7], t[8], t[9], t[10]}
+  local out = {}
+  for k = 1, 16 do
+    local rem = 0
+    for i = 10, 1, -1 do
+      local cur = a[i] + rem * B13
+      a[i] = cur // 256
+      rem = cur % 256
+    end
+    out[k] = rem
+  end
+  return out
+end
+
+local function addlimbs(a, b, fold)
+  local t = {}
+  for i = 1, 10 do t[i] = a[i] + b[i] end
+  return norm10(t, fold)
+end
+
+local function mulmod(a, r)
+  local t = {}
+  for i = 1, 20 do t[i] = 0 end
+  for i = 1, 10 do
+    local ai = a[i]
+    if ai ~= 0 then
+      for j = 1, 10 do t[i + j - 1] = t[i + j - 1] + ai * r[j] end
+    end
+  end
+  for i = 20, 11, -1 do
+    t[i - 10] = t[i - 10] + t[i] * 5
+    t[i] = 0
+  end
+  local u = {}
+  for i = 1, 10 do u[i] = t[i] end
+  return norm10(u, true)
+end
+
+local function subp(t)
+  local g = {}
+  local borrow = 0
+  for i = 1, 10 do
+    local pi = 8191
+    if i == 1 then pi = 8187 end
+    local v = t[i] - pi - borrow
+    if v < 0 then v = v + B13; borrow = 1 else borrow = 0 end
+    g[i] = v
+  end
+  if borrow == 0 then return g end
+  return t
+end
+
+local function poly1305_tag(keyS, msgS)
+  local kb = str2tbl(keyS)
+  local rb = {}
+  for i = 1, 16 do rb[i] = kb[i] end
+  rb[4] = rb[4] % 16; rb[8] = rb[8] % 16; rb[12] = rb[12] % 16; rb[16] = rb[16] % 16
+  rb[5] = rb[5] - rb[5] % 4; rb[9] = rb[9] - rb[9] % 4; rb[13] = rb[13] - rb[13] % 4
+  local r = bytes2limbs(rb, 1, 16)
+  local sb = {}
+  for i = 1, 16 do sb[i] = kb[16 + i] end
+  local s = bytes2limbs(sb, 1, 16)
+  local acc = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0}
+  local n = #msgS
+  local pos = 1
+  while pos <= n do
+    local blen = math.min(16, n - pos + 1)
+    local blk = bytes2limbs(str2tbl(string.sub(msgS, pos, pos + blen - 1)), 1, blen)
+    local bitpos = blen * 8
+    local li = bitpos // 13 + 1
+    local off = bitpos % 13
+    local p2 = 1
+    for _ = 1, off do p2 = p2 * 2 end
+    blk[li] = blk[li] + p2
+    acc = addlimbs(acc, blk, true)
+    acc = mulmod(acc, r)
+    pos = pos + 16
+  end
+  acc = subp(acc)
+  local h = addlimbs(acc, s, false)
+  return tbl2str(limbs2bytes(h))
+end
+
+local function le64(n)
+  local out = {}
+  local x = n
+  for i = 1, 8 do out[i] = x % 256; x = x // 256 end
+  return tbl2str(out)
+end
+
+local function pad16(s)
+  local r = #s % 16
+  if r == 0 then return "" end
+  local parts = {}
+  for _ = 1, 16 - r do parts[#parts + 1] = string.char(0) end
+  return table.concat(parts)
+end
+
+local function aead_tag(keyT, nonceT, aadS, ctS)
+  local blk0 = chacha_block(keyT, nonceT, 0)
+  local pk = {}
+  for i = 1, 32 do pk[i] = blk0[i] end
+  local macdata = aadS .. pad16(aadS) .. ctS .. pad16(ctS) .. le64(#aadS) .. le64(#ctS)
+  return poly1305_tag(tbl2str(pk), macdata)
+end
+
+local function chacha_xor(keyT, nonceT, dataS)
+  local out = {}
+  local n = #dataS
+  local counter = 1
+  local pos = 1
+  local parts = {}
+  while pos <= n do
+    local ks = chacha_block(keyT, nonceT, counter)
+    counter = counter + 1
+    local chunk = string.sub(dataS, pos, math.min(n, pos + 63))
+    local ct = {}
+    for i = 1, #chunk do ct[i] = @@bx@@(string.byte(chunk, i), ks[i]) end
+    parts[#parts + 1] = tbl2str(ct)
+    pos = pos + 64
+  end
+  return table.concat(parts)
+end
+
+local function aead_encrypt(keyS, nonceS, aadS, msgS)
+  local keyT = str2tbl(keyS)
+  local nonceT = str2tbl(nonceS)
+  local ct = chacha_xor(keyT, nonceT, msgS)
+  local tag = aead_tag(keyT, nonceT, aadS, ct)
+  return ct, tag
+end
+
+local function aead_decrypt(keyS, nonceS, aadS, ctS, tagS)
+  local keyT = str2tbl(keyS)
+  local nonceT = str2tbl(nonceS)
+  local expect = aead_tag(keyT, nonceT, aadS, ctS)
+  if expect ~= tagS then return nil end
+  return chacha_xor(keyT, nonceT, ctS)
+end
+local tb=""
+for i=@@one@@,#tagh,@@two@@ do tb=tb..@@chr@@(tonumber(@@sub@@(tagh,i,i+@@one@@),@@m16@@)) end
+return aead_decrypt(skey,non12,aad,ct,tb)
+end
+local chres=""
+local chok=true
+local nch=tonumber(@@parts@@[@@two@@+@@two@@+@@one@@]) or @@one@@
+for ci=@@two@@,nch do
+local chu=@@strchnk@@..@@head@@.."&i="..tostring(ci)
+pcall(function() chres=game:HttpGet(chu) end)
+if type(chres)~="string" or chres=="no" or #chres<@@one@@ then chok=false break end
+@@pl@@=@@pl@@..chres
+end
+if not chok then warn(@@strblk@@) local @@df@@=@@lsv@@(@@strblk@@) if @@df@@ then @@df@@() end return end
+local inner=aeadf(@@decs@@(@@pl@@),@@sig@@,@@non@@,@@head@@,@@tok@@)
+if inner==nil then warn(@@strblk@@) local @@df@@=@@lsv@@(@@strblk@@) if @@df@@ then @@df@@() end return end
+@@pl@@=inner
+local kdx=@@fnv0@@
+local kdi=@@sig@@..@@head@@
+for @@i@@=@@one@@,#kdi do kdx=@@mul@@(@@bx@@(kdx,string.byte(kdi,@@i@@)),__FNVPRIME__) end
+@@seed@@=@@bor@@(kdx,@@one@@)
+local iscv=@@isc@@(@@lsv@@)
+if not iscv then @@seed@@=@@bx@@(@@seed@@,__S2A__) end
+end
+@@nl@@=@@one@@-@@one@@
 local @@bcn@@=function(@@reason@@)
-pcall(function() local @@bu@@=@@strbcnu@@..@@key@@.."&hwid="..@@hsvc@@:UrlEncode(@@sig@@).."&nonce="..@@hsvc@@:UrlEncode(@@non@@).."&ts="..tostring(os.time()).."&reason="..@@reason@@.."&token="..@@tok@@.."&exec="..@@hsvc@@:UrlEncode(@@exname@@) game:HttpGet(@@bu@@) end)
+pcall(function() @@nl@@=@@nl@@+@@one@@ local md=@@sig@@..@@head@@.."|"..tostring(@@nl@@).."|"..@@reason@@ local mo="" local hx="0123456789abcdef" for lane=@@one@@-@@one@@,@@two@@+@@two@@-@@one@@ do local mh=@@bx@@(__FNV0__,(lane*__C9E__)%@@m32@@) for ii=@@one@@,#md do mh=@@bx@@(mh,@@bx@@(string.byte(md,ii),(lane*@@Pw@@[#\"aaaaa\"])%@@m256@@)) mh=@@mul@@(mh,__FNVPRIME__) mh=@@bx@@(mh,mh//@@Pw@@[#\"aaaaaaaaaaaaa\"]) end for kk=@@one@@,@@c8@@ do local e=(@@c8@@-kk)*@@two@@*@@two@@ local pw=@@one@@ if e>@@one@@-@@one@@ then pw=@@Pw@@[e] end local nib=(mh//pw)%@@m16@@ mo=mo..@@sub@@(hx,nib+@@one@@,nib+@@one@@) end end local bu=@@strbcnu@@..@@head@@.."&ctr="..tostring(@@nl@@).."&reason="..@@reason@@.."&mac="..mo.."&ts="..tostring(os.time()) game:HttpGet(bu) end)
 end
 if not @@isc@@(@@lsv@@) then @@bcn@@("dump") warn(@@strblk@@) local @@df@@=@@lsv@@(@@strblk@@) if @@df@@ then @@df@@() end return end
+@@bcn@@("ok")
 local @@seedb@@=@@s2f@@(@@seed@@)
 local @@n97@@=__C97__
 local @@seedc@@=@@s2f@@(@@seedb@@)
@@ -3560,9 +3815,8 @@ local @@ppb@@=@@bx@@(@@seed@@//@@Pw@@[#"aaaaaaaaaaaaaaaaaaaaa"],__C53__)%@@m256@
 local @@out@@={}
 local @@hh@@=@@fnv0@@
 local @@bi@@=@@one@@
-for @@i@@=@@one@@,#@@pl@@,@@two@@ do
-local @@hi@@,@@lo@@=string.byte(@@pl@@,@@i@@,@@i@@+@@one@@)
-local @@c@@=(@@hi@@-@@n97@@)*@@m16@@+(@@lo@@-@@n97@@)
+for @@i@@=@@one@@,#@@pl@@ do
+local @@c@@=string.byte(@@pl@@,@@i@@)
 do
 @@stl@@=@@bx@@(@@stl@@,(@@stl@@*@@Pw@@[#"aaaaaaaaaaaaa"])%@@m32@@)
 @@stl@@=@@bx@@(@@stl@@,@@stl@@//@@Pw@@[#"aaaaaaaaaaaaaaaaa"])
@@ -4620,10 +4874,83 @@ def _lv_loader(key):
            .replace("__STRANA__", _lv_strblob("RbxAnalyticsService"))
            .replace("__STRPLY__", _lv_strblob("Players"))
            .replace("__STRAUTH__", _lv_strblob("https://luavalut-auth.vercel.app/api/auth?key="))
-           .replace("__STRBCNU__", _lv_strblob("https://luavalut-auth.vercel.app/api/beacon?key="))
+           .replace("__STRBCNU__", _lv_strblob("https://luavalut-auth.vercel.app/api/beacon?jti="))
+           .replace("__STRCHNK__", _lv_strblob("https://luavalut-auth.vercel.app/api/chunk?jti="))
            .replace("__STRUNK__", _lv_strblob("unknown")))
     return _lv_wrap(_lv_apply(_lv_consts(txt), _lv_names()), key)
 
+
+
+
+def _lv_sess_secret():
+    return hashlib.sha256(("lv-sess|" + BOT_API_KEY).encode("utf-8")).digest()
+
+
+def _lv_fold_seed(skey_bytes, jti):
+    return (_lv_fnv(bytes(skey_bytes) + str(jti).encode("utf-8")) | 1) & 0xFFFFFFFF
+
+
+def _lv_hh(data):
+    h = 2166136261
+    mask = 0xFFFFFFFF
+    for b in data:
+        h = (h ^ b) & mask
+        al = h & 0xFFFF
+        ah = (h - al) // 0x10000
+        h = (al * 403 + ((al * 256 + ah * 403) % 0x10000) * 0x10000) & mask
+    return h
+
+
+def _lv_mac(skey_bytes, jti, ctr, reason):
+    data = bytes(skey_bytes) + str(jti).encode("utf-8") + b"|" + str(ctr).encode("utf-8") + b"|" + str(reason).encode("utf-8")
+    out = ""
+    for lane in range(4):
+        h = (2166136261 ^ ((lane * 2654435769) & 0xFFFFFFFF)) & 0xFFFFFFFF
+        for b in data:
+            h ^= (b ^ ((lane * 32) & 0xFF)) & 0xFFFFFFFF
+            h = (h * 16777619) & 0xFFFFFFFF
+            h ^= h >> 13
+        out += "%08x" % (h & 0xFFFFFFFF)
+    return out
+
+
+def _lv_audit(ev, **kw):
+    ent = {"ev": ev}
+    ent.update(kw)
+    _LV_AUDIT.append(ent)
+    if len(_LV_AUDIT) > 4000:
+        del _LV_AUDIT[:2000]
+
+
+def _lv_fail_locked(k):
+    now = now_ts()
+    lst = [t for t in (_LV_FAILS.get(k) or []) if now - float(t) < 600]
+    _LV_FAILS[k] = lst
+    return len(lst) >= 10
+
+
+def _lv_fail_hit(k):
+    now = now_ts()
+    lst = [t for t in (_LV_FAILS.get(k) or []) if now - float(t) < 600]
+    lst.append(now)
+    _LV_FAILS[k] = lst
+    return len(lst) >= 10
+
+
+def _lv_plausible_id(signals, exec_str):
+    parts = str(signals or "").split("|")
+    if len(parts) < 3:
+        return False
+    if len(parts[0]) < 4 or parts[0].strip().lower() in ("0", "unknown", "none", "null", ""):
+        return False
+    if parts[1].strip().lower() in ("", "0", "unknown", "none", "null"):
+        return False
+    if not parts[2].strip().isdigit() or parts[2].strip() == "0":
+        return False
+    ex = str(exec_str or "").strip().lower()
+    if ex in ("", "unknown"):
+        return False
+    return True
 
 
 @app.get("/api/auth")
@@ -4632,13 +4959,10 @@ def api_auth(request: Request, key: str = "", hwid: str = "", nonce: str = "", t
     key = str(key or "").strip().upper()
     nonce = str(nonce or "")
     signals = str(hwid or "")[:512]
-    hwid_hash = hashlib.sha256(signals.encode("utf-8", "ignore")).hexdigest() if signals else ""
-
-    def frame(ok, body, seed=0, token="0", csum=0, mode="vm"):
-        return PlainTextResponse("LV1|" + ("1" if ok else "0") + "|" + nonce + "|" + str(now) + "|" + str(int(seed)) + "|" + str(token) + "|" + str(int(csum)) + "|" + str(mode) + chr(10) + str(body), headers={"Cache-Control": "no-store"})
+    exec_str = str(exec or "")[:64]
 
     def fail(msg):
-        return frame(False, msg, 0)
+        return PlainTextResponse("LV1|0|" + nonce + "|" + str(now) + "|0|0|0|vm" + chr(10) + str(msg), headers={"Cache-Control": "no-store"})
 
     if len(nonce) < 8 or len(nonce) > 128:
         return fail("luavault: invalid request")
@@ -4657,6 +4981,19 @@ def api_auth(request: Request, key: str = "", hwid: str = "", nonce: str = "", t
     _LV_NONCES[nonce] = now + 300
     if not key:
         return fail("luavault: invalid key")
+    hwid_hash = hashlib.sha256(signals.encode("utf-8", "ignore")).hexdigest() if signals else ""
+    ip = ""
+    try:
+        ip = request.client.host if request.client else ""
+    except Exception:
+        ip = ""
+    fk = key + "|" + str(ip)
+    if _lv_fail_locked(fk):
+        return fail("luavault: too many attempts")
+    if not _lv_plausible_id(signals, exec_str):
+        _lv_fail_hit(fk)
+        _lv_audit("bad_identity", ts=now, key=key, ip=ip, exec=exec_str)
+        return fail("luavault: invalid request")
     with _LOCK:
         record = KEYS_DB.get(key)
         if record is None:
@@ -4670,29 +5007,58 @@ def api_auth(request: Request, key: str = "", hwid: str = "", nonce: str = "", t
         _slug, script = find_script(record["slug"])
         if script is None:
             return fail("luavault: invalid key")
-        if hwid_hash and not record.get("trial"):
+        if not record.get("trial"):
             bound = record.get("hwid_hash")
-            if bound and bound != hwid_hash and "delta" not in str(exec or "").strip().lower():
+            if bound and bound != hwid_hash:
+                _lv_fail_hit(fk)
+                _lv_audit("hwid_mismatch", ts=now, key=key, ip=ip, exec=exec_str, hwid=hwid_hash[:16])
                 return fail("luavault: HWID mismatch")
-            if not _hwid_admit(record, hwid_hash):
-                return fail("luavault: HWID mismatch")
-        if hwid_hash:
-            record["activations"] = int(record.get("activations", 0) or 0) + 1
-            save_all()
-    seed = _lv_seed(key, hwid_hash, nonce)
+            if not bound:
+                record["hwid_hash"] = hwid_hash
+                record["hwid"] = hwid_hash
+                record["hwid_recent"] = [[hwid_hash, now]]
+        record["activations"] = int(record.get("activations", 0) or 0) + 1
+        save_all()
     _calc = hashlib.sha256(("lv-hwid-v2|" + signals).encode("utf-8", "ignore")).hexdigest()
+    _jti = secrets.token_hex(16)
+    _exp = now + 120
+    _var_seed = hmac.new(_lv_sess_secret(), ("variant|" + key + "|" + hwid_hash + "|" + _jti).encode("utf-8"), hashlib.sha256).digest()
+    _variant = _var_seed.hex()[:16]
+    _code_w = 'local __lvfp="' + _variant + '"\n' + str(script["code"] or "")
     try:
-        _vm = _lv_payload(script["code"], _calc)
+        _vm = _lv_payload(_code_w, _calc)
     except Exception:
         return fail("luavault: unsupported script")
-    _csum = _lv_fnv(_vm.encode("utf-8"))
-    _token = _lv_token(key, nonce, hwid_hash)
-    _LV_TOKENS[_token] = (key, hwid_hash, now + 600)
-    _native = len(str(script["code"] or "").encode("utf-8", "ignore")) > 6000
-    _enc_seed = _lv_kdf(key, nonce, signals)
-    blob = _lv_letters(_lv_enc_bytes(_vm.encode("utf-8"), _enc_seed))
-    return frame(True, blob, 0, _token, _csum, "nb" if _native else "vm")
-
+    _vm_b = _vm.encode("utf-8")
+    _native = len(_code_w.encode("utf-8", "ignore")) > 6000
+    _skey = secrets.token_bytes(32)
+    _seed32 = _lv_fold_seed(_skey, _jti)
+    _inner = _lv_enc_bytes(_vm_b, _seed32)
+    _nonce12 = secrets.token_bytes(12)
+    _cttag = ChaCha20Poly1305(_skey).encrypt(_nonce12, _inner, _jti.encode("utf-8"))
+    _ct = _cttag[:-16]
+    _tag = _cttag[-16:]
+    _chunk_bytes = [_ct[i:i + 24576] for i in range(0, len(_ct), 24576)] or [b""]
+    _letters = [_lv_letters(c) for c in _chunk_bytes]
+    _nch = len(_letters)
+    _want = _lv_hh(_vm_b)
+    _psha = hashlib.sha256(_vm_b).hexdigest()
+    if len(_LV_SESSIONS) > 300:
+        for _j, _s in list(_LV_SESSIONS.items()):
+            if _s.get("exp", 0) + 3600 <= now:
+                del _LV_SESSIONS[_j]
+    _LV_SESSIONS[_jti] = {
+        "key": key, "hwid_hash": hwid_hash, "skey": _skey, "exp": _exp,
+        "variant": _variant, "psha": _psha,
+        "chunks": {i + 1: _letters[i] for i in range(1, _nch)},
+        "served": set(), "ctr": 0, "badmac": 0, "activated": False,
+        "ip": ip, "exec": exec_str, "created": now,
+    }
+    with _LOCK:
+        _lv_audit("auth", ts=now, key=key, hwid=hwid_hash[:16], jti=_jti, variant=_variant, psha=_psha[:16], ip=ip, exec=exec_str)
+        save_all()
+    head = "LV2|" + _jti + "|" + str(_exp) + "|" + _variant + "|" + str(_nch) + "|" + ("nb" if _native else "vm") + "|" + _lv_letters(_nonce12) + "|" + _lv_letters(_skey) + "|" + _tag.hex() + "|" + str(_want)
+    return PlainTextResponse(head + chr(10) + _letters[0], headers={"Cache-Control": "no-store"})
 
 
 @app.get("/api/notices", dependencies=[Depends(require_api_key)])
@@ -4710,40 +5076,54 @@ def api_notices_ack(payload: dict = Body(...)):
 
 
 @app.get("/api/beacon")
-def api_beacon(key: str = "", hwid: str = "", nonce: str = "", ts: str = "", reason: str = "", token: str = "", exec: str = ""):
+def api_beacon(jti: str = "", ctr: str = "", reason: str = "", mac: str = "", ts: str = ""):
     now = now_ts()
-    key = str(key or "").strip().upper()
+    jti = str(jti or "")
+    reason = str(reason or "")[:32]
 
     def no():
         return PlainTextResponse("no", headers={"Cache-Control": "no-store"})
 
-    ent = _LV_TOKENS.get(str(token or ""))
-    if not ent:
+    sess = _LV_SESSIONS.get(jti)
+    if not sess:
         return no()
-    bkey, bhwid, exp = ent
-    if exp <= now or bkey != key:
+    if sess.get("exp", 0) + 3600 <= now:
         return no()
     try:
         if abs(now - int(ts)) > 120:
             return no()
+        ctr_i = int(ctr)
     except Exception:
         return no()
-    signals = str(hwid or "")[:512]
-    hh = hashlib.sha256(signals.encode("utf-8", "ignore")).hexdigest() if signals else ""
-    if hh and bhwid and hh != bhwid:
+    if ctr_i <= int(sess.get("ctr", 0)):
         return no()
+    expect = _lv_mac(sess["skey"], jti, ctr_i, reason)
+    if not hmac.compare_digest(expect, str(mac or "").strip().lower()):
+        sess["badmac"] = int(sess.get("badmac", 0)) + 1
+        if sess["badmac"] > 20:
+            _LV_SESSIONS.pop(jti, None)
+        return no()
+    sess["ctr"] = ctr_i
+    if reason == "ok":
+        sess["activated"] = True
+        with _LOCK:
+            _lv_audit("beacon_ok", ts=now, key=sess.get("key", ""), jti=jti, variant=sess.get("variant", ""))
+            save_all()
+        return PlainTextResponse("ok", headers={"Cache-Control": "no-store"})
     if reason not in ("dump", "tamper"):
         return no()
+    key = sess.get("key", "")
     with _LOCK:
         record = KEYS_DB.get(key)
         if record is None or record.get("trial"):
-            return no()
+            return PlainTextResponse("ok", headers={"Cache-Control": "no-store"})
         if reason == "dump":
             record["blacklisted"] = True
             BLACKLIST.add(key)
             _did = str(record.get("redeemed_by") or "")
             if _did and not any(n.get("key") == key for n in NOTICES):
                 NOTICES.append({"id": key + "|" + str(now), "key": key, "discord_id": _did, "msg": "u blacklist due to dump lol"})
+            _lv_audit("beacon_dump", ts=now, key=key, jti=jti)
         else:
             marks = [t for t in (record.get("tamper_marks") or []) if now - float(t) < 600]
             marks.append(now)
@@ -4751,8 +5131,42 @@ def api_beacon(key: str = "", hwid: str = "", nonce: str = "", ts: str = "", rea
             if len(marks) >= 3:
                 record["blacklisted"] = True
                 BLACKLIST.add(key)
+            _lv_audit("beacon_tamper", ts=now, key=key, jti=jti, marks=len(marks))
         save_all()
     return PlainTextResponse("ok", headers={"Cache-Control": "no-store"})
+
+
+@app.get("/api/chunk")
+def api_chunk(jti: str = "", i: str = ""):
+    now = now_ts()
+    jti = str(jti or "")
+
+    def no():
+        return PlainTextResponse("no", headers={"Cache-Control": "no-store"})
+
+    sess = _LV_SESSIONS.get(jti)
+    if not sess or sess.get("exp", 0) <= now:
+        return no()
+    key = sess.get("key", "")
+    with _LOCK:
+        record = KEYS_DB.get(key)
+        if record is None or record.get("blacklisted") or key in BLACKLIST:
+            _LV_SESSIONS.pop(jti, None)
+            return no()
+    try:
+        idx = int(i)
+    except Exception:
+        return no()
+    chunk = (sess.get("chunks") or {}).get(idx)
+    if chunk is None or idx in (sess.get("served") or set()):
+        return no()
+    sess["served"].add(idx)
+    return PlainTextResponse(chunk, headers={"Cache-Control": "no-store"})
+
+
+@app.get("/api/audit", dependencies=[Depends(require_api_key)])
+def api_audit():
+    return {"audit": list(_LV_AUDIT[-500:])}
 
 
 def _lv_is_browser(request):
@@ -4796,36 +5210,18 @@ def api_raw(request: Request = None, key: str = "", hwid: str = "", exec: str = 
                 return fail("luavault: invalid request")
             if not record.get("trial"):
                 bound = record.get("hwid_hash")
-                if bound and bound != hwid_hash and "delta" not in str(exec or "").strip().lower():
+                if bound and bound != hwid_hash:
                     return fail("luavault: HWID mismatch")
-                if not _hwid_admit(record, hwid_hash):
-                    return fail("luavault: HWID mismatch")
-            record["activations"] = int(record.get("activations", 0) or 0) + 1
-            save_all()
         try:
             _body = _lv_loader(key)
         except Exception:
-            try:
-                _body = _lv_encrypt(script["code"], key, record.get("hwid_hash") or hwid_hash)
-            except Exception:
-                return fail("luavault: unsupported script")
+            return fail("luavault: unsupported script")
         return PlainTextResponse(_body, headers={"Cache-Control": "no-store"})
 
 
 @app.get("/raw/{slug}", response_class=PlainTextResponse)
 def raw_script(slug: str, request: Request = None):
-    if request is not None and _lv_is_browser(request):
-        return PlainTextResponse(_lv_browser_view(), headers={"Cache-Control": "no-store"})
-    _slug, script = find_script(slug)
-    if script is None:
-        return PlainTextResponse(warn_lua("luavault: invalid script"), headers={"Cache-Control": "no-store"})
-    with _LOCK:
-        script["views"] = int(script.get("views", 0) or 0) + 1
-    try:
-        _body = _lv_encrypt(script["code"], _slug, "")
-    except Exception:
-        _body = warn_lua("luavault: unsupported script")
-    return PlainTextResponse(_body, headers={"Cache-Control": "no-store"})
+    return PlainTextResponse(_lv_browser_view(), headers={"Cache-Control": "no-store"})
 
 
 @app.post("/api/upload", dependencies=[Depends(require_api_key)])
