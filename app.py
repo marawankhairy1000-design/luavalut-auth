@@ -2755,7 +2755,7 @@ def _lv_enc1(data, seed):
 
 
 def _lv_enc_bytes(data, seed):
-    return _lv_enc1(_lv_enc1(bytes(data), seed), _lv_seed2(seed))
+    return _lv_enc1(_lv_enc1(_lv_enc1(bytes(data), seed), _lv_seed2(seed)), _lv_seed2(_lv_seed2(seed)))
 
 
 def _lv_letters(data):
@@ -2788,7 +2788,7 @@ def _lv_names():
     rng = secrets.SystemRandom()
     need = ["one", "two", "Pw", "chr", "genv", "btt", "bx", "ls", "rs", "sub", "alpha", "lut", "st", "blob", "out", "n", "i", "byte", "f",
             "kb", "key", "ga", "gb", "gc", "svc", "plr", "sig", "non", "exname", "hsvc", "url", "resp", "nl", "head", "parts", "part", "pl", "isc", "di", "dbl", "okq", "sq", "okv", "srcv", "lsv", "bcn", "tok", "want", "hh", "al", "ah", "src", "bu",
-            "cat", "bor", "mul", "decp", "decs", "s2f", "seed", "seedb", "tsd", "ssd", "ss", "oo", "tbl", "sd", "st2", "pc", "pp", "c", "posb", "r", "ad", "x", "p", "aa", "bb", "bl", "bh", "ll", "mid", "fn", "reason", "fnv0", "pml", "pmh", "sta", "st2a", "pca", "ppa", "stb", "st2b", "pcb", "ppb", "bi", "gi", "gu", "oki", "inf", "oku", "ups",
+            "cat", "bor", "mul", "decp", "decs", "s2f", "seed", "seedb", "tsd", "ssd", "ss", "oo", "tbl", "sd", "st2", "pc", "pp", "c", "posb", "r", "ad", "x", "p", "aa", "bb", "bl", "bh", "ll", "mid", "fn", "reason", "fnv0", "pml", "pmh", "sta", "st2a", "pca", "ppa", "stb", "st2b", "pcb", "ppb", "bi", "gi", "gu", "oki", "inf", "oku", "ups", "stc", "st2c", "pcc", "ppc", "seedc",
             "m16", "m256", "m64k", "m32", "c61", "c29", "c17", "c73", "cinv", "c7", "c8", "s3", "s4", "s5", "s8", "s13", "s16", "s17", "s24", "lcgm", "lcgt", "m257",
             "strblk", "strwconn", "strwbad", "strwsess", "strwload", "strsvc", "strana", "strply", "strauth", "strbcnu", "strunk", "ptbl", "lcglo", "lcghi", "s2lo", "s2hi"]
     used = set(_LV_KW)
@@ -2934,6 +2934,11 @@ local @@strwload@@=@@decs@@("__STRWLOAD__")
 local @@seed@@=__SEED__
 local @@seedb@@=@@s2f@@(@@seed@@)
 local @@blob@@="__BLOB__"
+local @@seedc@@=@@s2f@@(@@seedb@@)
+local @@stc@@=@@seedc@@
+local @@st2c@@=@@bx@@(@@seedc@@,__C9E__)
+local @@pcc@@=@@bx@@(@@rs@@(@@seedc@@,@@s13@@),__C90__)%@@m256@@
+local @@ppc@@=@@bx@@(@@rs@@(@@seedc@@,__S21__),__C53__)%@@m256@@
 local @@sta@@=@@seedb@@
 local @@st2a@@=@@bx@@(@@seedb@@,__C9E__)
 local @@pca@@=@@bx@@(@@rs@@(@@seedb@@,@@s13@@),__C90__)%@@m256@@
@@ -2946,6 +2951,29 @@ local @@out@@={}
 local @@bi@@=@@one@@
 for @@i@@=@@one@@,#@@blob@@,@@two@@ do
 local @@c@@=@@lut@@[@@sub@@(@@blob@@,@@i@@,@@i@@)]*@@m16@@+@@lut@@[@@sub@@(@@blob@@,@@i@@+@@one@@,@@i@@+@@one@@)]
+@@stc@@=@@bx@@(@@stc@@,@@ls@@(@@stc@@,@@s13@@))
+@@stc@@=@@bx@@(@@stc@@,@@rs@@(@@stc@@,@@s17@@))
+@@stc@@=@@bx@@(@@stc@@,@@ls@@(@@stc@@,@@s5@@))
+local @@al@@=@@st2c@@%@@m64k@@
+local @@ah@@=(@@st2c@@-@@al@@)/@@m64k@@
+@@st2c@@=(@@al@@*@@lcglo@@+((@@al@@*@@lcghi@@+@@ah@@*@@lcglo@@)%@@m64k@@)*@@m64k@@)%@@m32@@
+@@st2c@@=(@@st2c@@+@@lcgt@@+@@pcc@@*@@m257@@)%@@m32@@
+@@st2c@@=@@bx@@(@@st2c@@,@@rs@@(@@stc@@,@@s16@@))
+@@st2c@@=@@bx@@(@@st2c@@,@@ls@@(@@st2c@@,@@s13@@))
+@@st2c@@=@@bx@@(@@st2c@@,@@rs@@(@@st2c@@,@@s17@@))
+@@st2c@@=@@bx@@(@@st2c@@,@@ls@@(@@pcc@@,@@s8@@))
+local @@kb@@=@@bx@@(@@bx@@(@@rs@@(@@stc@@,@@s16@@),@@rs@@(@@stc@@,@@s8@@)),@@bx@@(@@rs@@(@@st2c@@,@@s24@@),@@rs@@(@@st2c@@,@@s3@@)))%@@m256@@
+local @@posb@@=(@@bi@@*@@c61@@+@@rs@@(@@bi@@,@@s4@@)+@@ppc@@)%@@m256@@
+local @@r@@=(@@bi@@%@@c7@@)+@@one@@
+local @@ad@@=(@@pcc@@*@@c29@@+@@c17@@)%@@m256@@
+local @@x@@=@@bx@@(@@c@@,@@ppc@@)
+@@x@@=(@@x@@-@@ad@@)%@@m256@@
+@@x@@=@@bor@@(@@rs@@(@@x@@,@@r@@),@@ls@@(@@x@@,@@c8@@-@@r@@))%@@m256@@
+@@x@@=((@@x@@-@@c73@@)*@@cinv@@)%@@m256@@
+local @@p@@=@@bx@@(@@bx@@(@@x@@,@@kb@@),@@posb@@)%@@m256@@
+@@ppc@@=@@p@@
+@@pcc@@=@@c@@
+@@c@@=@@p@@
 @@sta@@=@@bx@@(@@sta@@,@@ls@@(@@sta@@,@@s13@@))
 @@sta@@=@@bx@@(@@sta@@,@@rs@@(@@sta@@,@@s17@@))
 @@sta@@=@@bx@@(@@sta@@,@@ls@@(@@sta@@,@@s5@@))
@@ -3171,6 +3199,11 @@ pcall(function() local @@bu@@=@@strbcnu@@..@@key@@.."&hwid="..@@hsvc@@:UrlEncode
 end
 if not @@isc@@(@@lsv@@) then @@bcn@@("dump") warn(@@strblk@@) return end
 local @@seedb@@=@@s2f@@(@@seed@@)
+local @@seedc@@=@@s2f@@(@@seedb@@)
+local @@stc@@=@@seedc@@
+local @@st2c@@=@@bx@@(@@seedc@@,__C9E__)
+local @@pcc@@=@@bx@@(@@rs@@(@@seedc@@,@@s13@@),__C90__)%@@m256@@
+local @@ppc@@=@@bx@@(@@rs@@(@@seedc@@,__S21__),__C53__)%@@m256@@
 local @@sta@@=@@seedb@@
 local @@st2a@@=@@bx@@(@@seedb@@,__C9E__)
 local @@pca@@=@@bx@@(@@rs@@(@@seedb@@,@@s13@@),__C90__)%@@m256@@
@@ -3184,6 +3217,29 @@ local @@hh@@=@@fnv0@@
 local @@bi@@=@@one@@
 for @@i@@=@@one@@,#@@pl@@,@@two@@ do
 local @@c@@=@@lut@@[@@sub@@(@@pl@@,@@i@@,@@i@@)]*@@m16@@+@@lut@@[@@sub@@(@@pl@@,@@i@@+@@one@@,@@i@@+@@one@@)]
+@@stc@@=@@bx@@(@@stc@@,@@ls@@(@@stc@@,@@s13@@))
+@@stc@@=@@bx@@(@@stc@@,@@rs@@(@@stc@@,@@s17@@))
+@@stc@@=@@bx@@(@@stc@@,@@ls@@(@@stc@@,@@s5@@))
+local @@al@@=@@st2c@@%@@m64k@@
+local @@ah@@=(@@st2c@@-@@al@@)/@@m64k@@
+@@st2c@@=(@@al@@*@@lcglo@@+((@@al@@*@@lcghi@@+@@ah@@*@@lcglo@@)%@@m64k@@)*@@m64k@@)%@@m32@@
+@@st2c@@=(@@st2c@@+@@lcgt@@+@@pcc@@*@@m257@@)%@@m32@@
+@@st2c@@=@@bx@@(@@st2c@@,@@rs@@(@@stc@@,@@s16@@))
+@@st2c@@=@@bx@@(@@st2c@@,@@ls@@(@@st2c@@,@@s13@@))
+@@st2c@@=@@bx@@(@@st2c@@,@@rs@@(@@st2c@@,@@s17@@))
+@@st2c@@=@@bx@@(@@st2c@@,@@ls@@(@@pcc@@,@@s8@@))
+local @@kb@@=@@bx@@(@@bx@@(@@rs@@(@@stc@@,@@s16@@),@@rs@@(@@stc@@,@@s8@@)),@@bx@@(@@rs@@(@@st2c@@,@@s24@@),@@rs@@(@@st2c@@,@@s3@@)))%@@m256@@
+local @@posb@@=(@@bi@@*@@c61@@+@@rs@@(@@bi@@,@@s4@@)+@@ppc@@)%@@m256@@
+local @@r@@=(@@bi@@%@@c7@@)+@@one@@
+local @@ad@@=(@@pcc@@*@@c29@@+@@c17@@)%@@m256@@
+local @@x@@=@@bx@@(@@c@@,@@ppc@@)
+@@x@@=(@@x@@-@@ad@@)%@@m256@@
+@@x@@=@@bor@@(@@rs@@(@@x@@,@@r@@),@@ls@@(@@x@@,@@c8@@-@@r@@))%@@m256@@
+@@x@@=((@@x@@-@@c73@@)*@@cinv@@)%@@m256@@
+local @@p@@=@@bx@@(@@bx@@(@@x@@,@@kb@@),@@posb@@)%@@m256@@
+@@ppc@@=@@p@@
+@@pcc@@=@@c@@
+@@c@@=@@p@@
 @@sta@@=@@bx@@(@@sta@@,@@ls@@(@@sta@@,@@s13@@))
 @@sta@@=@@bx@@(@@sta@@,@@rs@@(@@sta@@,@@s17@@))
 @@sta@@=@@bx@@(@@sta@@,@@ls@@(@@sta@@,@@s5@@))
@@ -3456,6 +3512,11 @@ local @@ah@@=(@@seed@@-@@al@@)/@@m64k@@
 @@seed@@=@@bor@@(@@seed@@,@@one@@)
 local @@seedb@@=@@s2f@@(@@seed@@)
 local @@blob@@="__BLOB__"
+local @@seedc@@=@@s2f@@(@@seedb@@)
+local @@stc@@=@@seedc@@
+local @@st2c@@=@@bx@@(@@seedc@@,__C9E__)
+local @@pcc@@=@@bx@@(@@rs@@(@@seedc@@,@@s13@@),__C90__)%@@m256@@
+local @@ppc@@=@@bx@@(@@rs@@(@@seedc@@,__S21__),__C53__)%@@m256@@
 local @@sta@@=@@seedb@@
 local @@st2a@@=@@bx@@(@@seedb@@,__C9E__)
 local @@pca@@=@@bx@@(@@rs@@(@@seedb@@,@@s13@@),__C90__)%@@m256@@
@@ -3468,6 +3529,29 @@ local @@out@@={}
 local @@bi@@=@@one@@
 for @@i@@=@@one@@,#@@blob@@,@@two@@ do
 local @@c@@=@@lut@@[@@sub@@(@@blob@@,@@i@@,@@i@@)]*@@m16@@+@@lut@@[@@sub@@(@@blob@@,@@i@@+@@one@@,@@i@@+@@one@@)]
+@@stc@@=@@bx@@(@@stc@@,@@ls@@(@@stc@@,@@s13@@))
+@@stc@@=@@bx@@(@@stc@@,@@rs@@(@@stc@@,@@s17@@))
+@@stc@@=@@bx@@(@@stc@@,@@ls@@(@@stc@@,@@s5@@))
+local @@al@@=@@st2c@@%@@m64k@@
+local @@ah@@=(@@st2c@@-@@al@@)/@@m64k@@
+@@st2c@@=(@@al@@*@@lcglo@@+((@@al@@*@@lcghi@@+@@ah@@*@@lcglo@@)%@@m64k@@)*@@m64k@@)%@@m32@@
+@@st2c@@=(@@st2c@@+@@lcgt@@+@@pcc@@*@@m257@@)%@@m32@@
+@@st2c@@=@@bx@@(@@st2c@@,@@rs@@(@@stc@@,@@s16@@))
+@@st2c@@=@@bx@@(@@st2c@@,@@ls@@(@@st2c@@,@@s13@@))
+@@st2c@@=@@bx@@(@@st2c@@,@@rs@@(@@st2c@@,@@s17@@))
+@@st2c@@=@@bx@@(@@st2c@@,@@ls@@(@@pcc@@,@@s8@@))
+local @@kb@@=@@bx@@(@@bx@@(@@rs@@(@@stc@@,@@s16@@),@@rs@@(@@stc@@,@@s8@@)),@@bx@@(@@rs@@(@@st2c@@,@@s24@@),@@rs@@(@@st2c@@,@@s3@@)))%@@m256@@
+local @@posb@@=(@@bi@@*@@c61@@+@@rs@@(@@bi@@,@@s4@@)+@@ppc@@)%@@m256@@
+local @@r@@=(@@bi@@%@@c7@@)+@@one@@
+local @@ad@@=(@@pcc@@*@@c29@@+@@c17@@)%@@m256@@
+local @@x@@=@@bx@@(@@c@@,@@ppc@@)
+@@x@@=(@@x@@-@@ad@@)%@@m256@@
+@@x@@=@@bor@@(@@rs@@(@@x@@,@@r@@),@@ls@@(@@x@@,@@c8@@-@@r@@))%@@m256@@
+@@x@@=((@@x@@-@@c73@@)*@@cinv@@)%@@m256@@
+local @@p@@=@@bx@@(@@bx@@(@@x@@,@@kb@@),@@posb@@)%@@m256@@
+@@ppc@@=@@p@@
+@@pcc@@=@@c@@
+@@c@@=@@p@@
 @@sta@@=@@bx@@(@@sta@@,@@ls@@(@@sta@@,@@s13@@))
 @@sta@@=@@bx@@(@@sta@@,@@rs@@(@@sta@@,@@s17@@))
 @@sta@@=@@bx@@(@@sta@@,@@ls@@(@@sta@@,@@s5@@))
@@ -3755,8 +3839,22 @@ def api_beacon(key: str = "", hwid: str = "", nonce: str = "", ts: str = "", rea
     return PlainTextResponse("ok", headers={"Cache-Control": "no-store"})
 
 
+def _lv_is_browser(request):
+    try:
+        ua = str(request.headers.get("user-agent") or "").lower()
+    except Exception:
+        return False
+    return "mozilla" in ua and ("chrome" in ua or "safari" in ua or "firefox" in ua or "edg" in ua)
+
+
+def _lv_browser_view():
+    return ("-- luavault v1.1 best panel bot\n"
+            "local script = [[" + _FAKE_TXT + "]]\n")
+
 @app.get("/api/raw")
-def api_raw(key: str = "", hwid: str = "", exec: str = ""):
+def api_raw(request: Request = None, key: str = "", hwid: str = "", exec: str = ""):
+    if _lv_is_browser(request):
+        return PlainTextResponse(_lv_browser_view(), headers={"Cache-Control": "no-store"})
     def fail(msg):
         return PlainTextResponse(warn_lua(msg), headers={"Cache-Control": "no-store"})
 
@@ -3799,7 +3897,9 @@ def api_raw(key: str = "", hwid: str = "", exec: str = ""):
 
 
 @app.get("/raw/{slug}", response_class=PlainTextResponse)
-def raw_script(slug: str):
+def raw_script(slug: str, request: Request = None):
+    if request is not None and _lv_is_browser(request):
+        return PlainTextResponse(_lv_browser_view(), headers={"Cache-Control": "no-store"})
     _slug, script = find_script(slug)
     if script is None:
         return PlainTextResponse(warn_lua("luavault: invalid script"), headers={"Cache-Control": "no-store"})
