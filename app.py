@@ -4644,22 +4644,17 @@ local function _main_once(_allowRetry)
 	end
 	if _lvExecReq and _text == nil then
 		_nonce = _newNonce(); _ts = os.time()
-		local _outA, _doneA = _race(function() local _r = _lvExecReq({ Url = _authUrl(), Method = "GET" }); if type(_r) == "table" then return _r.Body end end, 20)
+		local _outA, _doneA = _race(function() local _r = _lvExecReq({ Url = "https://luavalut-auth.vercel.app/api/auth", Method = "POST", Headers = { ["Content-Type"] = "application/json" }, Body = _authBody() }); if type(_r) == "table" then return _r.Body end end, 120)
 		if not _doneA then _slowMsg() elseif type(_outA) == "string" and _outA ~= "" then _text = _outA end
-	end
-	if _lvExecReq and _text == nil then
-		_nonce = _newNonce(); _ts = os.time()
-		local _outB, _doneB = _race(function() local _r = _lvExecReq({ Url = "https://luavalut-auth.vercel.app/api/auth", Method = "POST", Headers = { ["Content-Type"] = "application/json" }, Body = _authBody() }); if type(_r) == "table" then return _r.Body end end, 20)
-		if not _doneB then _slowMsg() elseif type(_outB) == "string" and _outB ~= "" then _text = _outB end
 	end
 	if _text == nil then
 		_nonce = _newNonce(); _ts = os.time()
-		local _outC, _doneC = _race(function() local _r = HttpService:RequestAsync({ Url = "https://luavalut-auth.vercel.app/api/auth", Method = "POST", Headers = { ["Content-Type"] = "application/json" }, Body = _authBody() }); if type(_r) == "table" then return _r.Body end end, 20)
+		local _outC, _doneC = _race(function() local _r = HttpService:RequestAsync({ Url = "https://luavalut-auth.vercel.app/api/auth", Method = "POST", Headers = { ["Content-Type"] = "application/json" }, Body = _authBody() }); if type(_r) == "table" then return _r.Body end end, 120)
 		if not _doneC then _slowMsg() elseif type(_outC) == "string" and _outC ~= "" then _text = _outC end
 	end
 	if _text == nil then
 		_nonce = _newNonce(); _ts = os.time()
-		local _outD, _doneD = _race(function() return game:HttpGet(_authUrl()) end, 20)
+		local _outD, _doneD = _race(function() return game:HttpGet(_authUrl()) end, 120)
 		if not _doneD then _slowMsg() elseif type(_outD) == "string" and _outD ~= "" then _text = _outD end
 	end
 	if type(_text) ~= "string" or _text == "" then
