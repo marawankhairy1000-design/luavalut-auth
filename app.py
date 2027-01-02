@@ -4649,7 +4649,6 @@ local function _main_once(_allowRetry)
 		local _t0G = os.clock()
 		while not _doneG and os.clock() - _t0G < 12 do task.wait(0.05) end
 		_netOk = _doneG and type(_text) == "string" and _text ~= ""
-	end)
 	end
 	if not _netOk or type(_text) ~= "string" or _text == "" then
 		if _allowRetry then return false end
