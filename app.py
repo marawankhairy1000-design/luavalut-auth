@@ -2384,48 +2384,8 @@ _run=function(_proto,_ups,_args)
     local _op=_proto.opmap[_code[_ip]]
     _ip=_ip+1
     _tick=_tick+1
-    if _tick>=4096 then _tick=0; _ychk=_ychk+1; if _ychk>=16 then _ychk=0; if string.char~=_lvRc1 or string.byte~=_lvRc2 or table.concat~=_lvRc3  or bit32.bxor~=_lvRc5 or loadstring~=_lvRc6 or not _lvIsC(_lvRc1) then if getgenv and getgenv()._lv_report then pcall(getgenv()._lv_report,"integrity") end return end; local _h=5381; for _j=1,#_code do _h=(_h*33+_code[_j])%4294967296 end; if _h~=_expchk then if getgenv and getgenv()._lv_report then pcall(getgenv()._lv_report,"integrity") end return end end; local _now=os.clock(); if _now-_ylast>=0.05 then _ylast=_now; pcall(function() if task and task.wait then task.wait() end end) end end
-    if _op==__OP_LOADK__ then
-      local _x=_code[_ip]; _ip=_ip+1; local _cv=nil; do local _pi=_poolperm[_x]; _cv=_poolcache[_pi]; if _cv==nil then local _php=0; if _pi>1 then _php=5381; local _spv=_P[_pi-1]; for _k=1,#_spv do _php=(_php*33+string.byte(_spv,_k))%4294967296 end end; local _bs=_s32g(_bx(_s32g(_bx(_bx(_s0,_php)%4294967296,(_pi*2654435761)%4294967296)%4294967296)%4294967296,_pi)%4294967296); local _st=_sxinit(_bs); for _rj=1,21 do _sxnext(_st) end; local _s=_P[_pi]; local _o={}; for _j=1,#_s do local _zh,_zl=_sxnext(_st); local _eb=string.byte(_s,_j); local _rr=(((_zl/65536))//1%7)+1; local _pw=2^_rr; local _xb=(((_eb/_pw))//1+(_eb%_pw)*(256/_pw))%256; _o[_j]=string.char(_bx(_bx(_bx(_lvIsb[_xb],((_zh/16777216))//1),((_zl/256))//1%256),_bx(((_zh/65536))//1%256,((_zl/16777216))//1%256))) end; local _raw=""; if #_o>4096 then _raw=table.concat(_o) else for _j=1,#_o do _raw=_raw.._o[_j] end end; local _t=string.byte(_raw,1); if _t==115 then local _parts={}; local _pos=2; while true do local _ln=string.byte(_raw,_pos); if _ln==nil or _ln==0 then break end; local _fr=""; for _k=_pos+1,_pos+_ln do _fr=_fr..string.char(string.byte(_raw,_k)); string.char(1) end; _parts[#_parts+1]=_fr; string.char(1); _pos=_pos+_ln+1 end; _cv=""; if #_parts>64 then _cv=table.concat(_parts) else for _j=1,#_parts do _cv=_cv.._parts[_j] end end elseif _t==110 then local _ns=""; for _k=2,#_raw do _ns=_ns..string.char(string.byte(_raw,_k)); string.char(1) end; _cv=tonumber(_ns) elseif _t==116 then _cv=true elseif _t==102 then _cv=false end; _poolcache[_pi]=_cv end end; _sp=_sp+1; _st[_sp]=_cv
-    elseif _op==__OP_LOADNIL__ then
-      _sp=_sp+1; _st[_sp]=nil
-    elseif _op==__OP_POP__ then
-      _st[_sp]=nil; _sp=_sp-1
-    elseif _op==__OP_GETLOCAL__ then
-      local _x=_code[_ip]; _ip=_ip+1; _sp=_sp+1; local _b=_locs[_x]; if _b then _st[_sp]=_b.v end
-    elseif _op==__OP_SETLOCAL__ then
-      local _x=_code[_ip]; _ip=_ip+1; local _v=_st[_sp]; _st[_sp]=nil; _sp=_sp-1; local _b=_locs[_x]; if _b then _b.v=_v else _locs[_x]={v=_v} end
-    elseif _op==__OP_NEWBOX__ then
-      local _x=_code[_ip]; _ip=_ip+1; local _v=_st[_sp]; _st[_sp]=nil; _sp=_sp-1; _locs[_x]={v=_v}
-    elseif _op==__OP_GETUP__ then
-      local _x=_code[_ip]; _ip=_ip+1; _sp=_sp+1; local _b=_ups[_x]; if _b then _st[_sp]=_b.v end
-    elseif _op==__OP_SETUP__ then
-      local _x=_code[_ip]; _ip=_ip+1; local _v=_st[_sp]; _st[_sp]=nil; _sp=_sp-1; local _b=_ups[_x]; if _b then _b.v=_v else _ups[_x]={v=_v} end
-    elseif _op==__OP_GETGLOBAL__ then
-      local _x=_code[_ip]; _ip=_ip+1; local _cv=nil; do local _pi=_poolperm[_x]; _cv=_poolcache[_pi]; if _cv==nil then local _php=0; if _pi>1 then _php=5381; local _spv=_P[_pi-1]; for _k=1,#_spv do _php=(_php*33+string.byte(_spv,_k))%4294967296 end end; local _bs=_s32g(_bx(_s32g(_bx(_bx(_s0,_php)%4294967296,(_pi*2654435761)%4294967296)%4294967296)%4294967296,_pi)%4294967296); local _st=_sxinit(_bs); for _rj=1,21 do _sxnext(_st) end; local _s=_P[_pi]; local _o={}; for _j=1,#_s do local _zh,_zl=_sxnext(_st); local _eb=string.byte(_s,_j); local _rr=(((_zl/65536))//1%7)+1; local _pw=2^_rr; local _xb=(((_eb/_pw))//1+(_eb%_pw)*(256/_pw))%256; _o[_j]=string.char(_bx(_bx(_bx(_lvIsb[_xb],((_zh/16777216))//1),((_zl/256))//1%256),_bx(((_zh/65536))//1%256,((_zl/16777216))//1%256))) end; local _raw=""; if #_o>4096 then _raw=table.concat(_o) else for _j=1,#_o do _raw=_raw.._o[_j] end end; local _t=string.byte(_raw,1); if _t==115 then local _parts={}; local _pos=2; while true do local _ln=string.byte(_raw,_pos); if _ln==nil or _ln==0 then break end; local _fr=""; for _k=_pos+1,_pos+_ln do _fr=_fr..string.char(string.byte(_raw,_k)); string.char(1) end; _parts[#_parts+1]=_fr; string.char(1); _pos=_pos+_ln+1 end; _cv=""; if #_parts>64 then _cv=table.concat(_parts) else for _j=1,#_parts do _cv=_cv.._parts[_j] end end elseif _t==110 then local _ns=""; for _k=2,#_raw do _ns=_ns..string.char(string.byte(_raw,_k)); string.char(1) end; _cv=tonumber(_ns) elseif _t==116 then _cv=true elseif _t==102 then _cv=false end; _poolcache[_pi]=_cv end end; _sp=_sp+1; _st[_sp]=_env[_cv]
-    elseif _op==__OP_SETGLOBAL__ then
-      local _x=_code[_ip]; _ip=_ip+1; local _pv=_st[_sp]; _st[_sp]=nil; _sp=_sp-1; local _cv=nil; do local _pi=_poolperm[_x]; _cv=_poolcache[_pi]; if _cv==nil then local _php=0; if _pi>1 then _php=5381; local _spv=_P[_pi-1]; for _k=1,#_spv do _php=(_php*33+string.byte(_spv,_k))%4294967296 end end; local _bs=_s32g(_bx(_s32g(_bx(_bx(_s0,_php)%4294967296,(_pi*2654435761)%4294967296)%4294967296)%4294967296,_pi)%4294967296); local _st=_sxinit(_bs); for _rj=1,21 do _sxnext(_st) end; local _s=_P[_pi]; local _o={}; for _j=1,#_s do local _zh,_zl=_sxnext(_st); local _eb=string.byte(_s,_j); local _rr=(((_zl/65536))//1%7)+1; local _pw=2^_rr; local _xb=(((_eb/_pw))//1+(_eb%_pw)*(256/_pw))%256; _o[_j]=string.char(_bx(_bx(_bx(_lvIsb[_xb],((_zh/16777216))//1),((_zl/256))//1%256),_bx(((_zh/65536))//1%256,((_zl/16777216))//1%256))) end; local _raw=""; if #_o>4096 then _raw=table.concat(_o) else for _j=1,#_o do _raw=_raw.._o[_j] end end; local _t=string.byte(_raw,1); if _t==115 then local _parts={}; local _pos=2; while true do local _ln=string.byte(_raw,_pos); if _ln==nil or _ln==0 then break end; local _fr=""; for _k=_pos+1,_pos+_ln do _fr=_fr..string.char(string.byte(_raw,_k)); string.char(1) end; _parts[#_parts+1]=_fr; string.char(1); _pos=_pos+_ln+1 end; _cv=""; if #_parts>64 then _cv=table.concat(_parts) else for _j=1,#_parts do _cv=_cv.._parts[_j] end end elseif _t==110 then local _ns=""; for _k=2,#_raw do _ns=_ns..string.char(string.byte(_raw,_k)); string.char(1) end; _cv=tonumber(_ns) elseif _t==116 then _cv=true elseif _t==102 then _cv=false end; _poolcache[_pi]=_cv end end; _env[_cv]=_pv
-    elseif _op==__OP_GETVARARG__ then
-      local _x=_code[_ip]; _ip=_ip+1; _sp=_sp+1; _st[_sp]=_va[_x]
-    elseif _op==__OP_GETVARARGALL__ then
-      for _i=1,_nva do _sp=_sp+1; _st[_sp]=_va[_i] end; _ln=_nva
-    elseif _op==__OP_NEWTABLE__ then
-      _sp=_sp+1; _st[_sp]={}
-    elseif _op==__OP_SETLIST__ then
-      local _start=_code[_ip]; local _cnt=_code[_ip+1]; _ip=_ip+2
-      if _cnt==-1 then _cnt=_ln end
-      local _t=_st[_sp-_cnt]
-      for _i=1,_cnt do _t[_start+_i-1]=_st[_sp-_cnt+_i]; _st[_sp-_cnt+_i]=nil end
-      _sp=_sp-_cnt
-    elseif _op==__OP_SETTABLE__ then
-      local _v=_st[_sp]; local _k=_st[_sp-1]; _st[_sp]=nil; _st[_sp-1]=nil; _sp=_sp-2; _st[_sp][_k]=_v
-    elseif _op==__OP_GETTABLE__ then
-      local _k=_st[_sp]; local _t=_st[_sp-1]; _st[_sp]=nil; _st[_sp-1]=_t[_k]; _sp=_sp-1
-    elseif _op==__OP_GETFIELD__ then
-      local _x=_code[_ip]; _ip=_ip+1; local _pv=_st[_sp]; local _cv=nil; do local _pi=_poolperm[_x]; _cv=_poolcache[_pi]; if _cv==nil then local _php=0; if _pi>1 then _php=5381; local _spv=_P[_pi-1]; for _k=1,#_spv do _php=(_php*33+string.byte(_spv,_k))%4294967296 end end; local _bs=_s32g(_bx(_s32g(_bx(_bx(_s0,_php)%4294967296,(_pi*2654435761)%4294967296)%4294967296)%4294967296,_pi)%4294967296); local _st=_sxinit(_bs); for _rj=1,21 do _sxnext(_st) end; local _s=_P[_pi]; local _o={}; for _j=1,#_s do local _zh,_zl=_sxnext(_st); local _eb=string.byte(_s,_j); local _rr=(((_zl/65536))//1%7)+1; local _pw=2^_rr; local _xb=(((_eb/_pw))//1+(_eb%_pw)*(256/_pw))%256; _o[_j]=string.char(_bx(_bx(_bx(_lvIsb[_xb],((_zh/16777216))//1),((_zl/256))//1%256),_bx(((_zh/65536))//1%256,((_zl/16777216))//1%256))) end; local _raw=""; if #_o>4096 then _raw=table.concat(_o) else for _j=1,#_o do _raw=_raw.._o[_j] end end; local _t=string.byte(_raw,1); if _t==115 then local _parts={}; local _pos=2; while true do local _ln=string.byte(_raw,_pos); if _ln==nil or _ln==0 then break end; local _fr=""; for _k=_pos+1,_pos+_ln do _fr=_fr..string.char(string.byte(_raw,_k)); string.char(1) end; _parts[#_parts+1]=_fr; string.char(1); _pos=_pos+_ln+1 end; _cv=""; if #_parts>64 then _cv=table.concat(_parts) else for _j=1,#_parts do _cv=_cv.._parts[_j] end end elseif _t==110 then local _ns=""; for _k=2,#_raw do _ns=_ns..string.char(string.byte(_raw,_k)); string.char(1) end; _cv=tonumber(_ns) elseif _t==116 then _cv=true elseif _t==102 then _cv=false end; _poolcache[_pi]=_cv end end; _st[_sp]=_pv[_cv]
-    elseif _op==__OP_SETFIELD__ then
-      local _x=_code[_ip]; _ip=_ip+1; local _pv=_st[_sp]; _st[_sp]=nil; _sp=_sp-1; local _cv=nil; do local _pi=_poolperm[_x]; _cv=_poolcache[_pi]; if _cv==nil then local _php=0; if _pi>1 then _php=5381; local _spv=_P[_pi-1]; for _k=1,#_spv do _php=(_php*33+string.byte(_spv,_k))%4294967296 end end; local _bs=_s32g(_bx(_s32g(_bx(_bx(_s0,_php)%4294967296,(_pi*2654435761)%4294967296)%4294967296)%4294967296,_pi)%4294967296); local _st=_sxinit(_bs); for _rj=1,21 do _sxnext(_st) end; local _s=_P[_pi]; local _o={}; for _j=1,#_s do local _zh,_zl=_sxnext(_st); local _eb=string.byte(_s,_j); local _rr=(((_zl/65536))//1%7)+1; local _pw=2^_rr; local _xb=(((_eb/_pw))//1+(_eb%_pw)*(256/_pw))%256; _o[_j]=string.char(_bx(_bx(_bx(_lvIsb[_xb],((_zh/16777216))//1),((_zl/256))//1%256),_bx(((_zh/65536))//1%256,((_zl/16777216))//1%256))) end; local _raw=""; if #_o>4096 then _raw=table.concat(_o) else for _j=1,#_o do _raw=_raw.._o[_j] end end; local _t=string.byte(_raw,1); if _t==115 then local _parts={}; local _pos=2; while true do local _ln=string.byte(_raw,_pos); if _ln==nil or _ln==0 then break end; local _fr=""; for _k=_pos+1,_pos+_ln do _fr=_fr..string.char(string.byte(_raw,_k)); string.char(1) end; _parts[#_parts+1]=_fr; string.char(1); _pos=_pos+_ln+1 end; _cv=""; if #_parts>64 then _cv=table.concat(_parts) else for _j=1,#_parts do _cv=_cv.._parts[_j] end end elseif _t==110 then local _ns=""; for _k=2,#_raw do _ns=_ns..string.char(string.byte(_raw,_k)); string.char(1) end; _cv=tonumber(_ns) elseif _t==116 then _cv=true elseif _t==102 then _cv=false end; _poolcache[_pi]=_cv end end; _st[_sp][_cv]=_pv
-    elseif _op==__OP_CALL__ then
+    if _tick>=65536 then _tick=0; _ychk=_ychk+1; if _ychk>=16 then _ychk=0; if string.char~=_lvRc1 or string.byte~=_lvRc2 or table.concat~=_lvRc3  or bit32.bxor~=_lvRc5 or loadstring~=_lvRc6 or not _lvIsC(_lvRc1) then if getgenv and getgenv()._lv_report then pcall(getgenv()._lv_report,"integrity") end return end; local _h=5381; for _j=1,#_code do _h=(_h*33+_code[_j])%4294967296 end; if _h~=_expchk then if getgenv and getgenv()._lv_report then pcall(getgenv()._lv_report,"integrity") end return end end; local _now=os.clock(); if _now-_ylast>=0.05 then _ylast=_now; pcall(function() end) end end
+    if _op==__OP_CALL__ then
       local _nf=_code[_ip]; local _mr=_code[_ip+1]; local _nr=_code[_ip+2]; _ip=_ip+3
       local _na2=_nf+(_mr==1 and _ln or 0)
       local _fp=_sp-_na2
@@ -2437,6 +2397,115 @@ _run=function(_proto,_ups,_args)
       local _res=table.pack(_f(_unpack(_argv,1,_na2)))
       if _nr==-1 then _ln=_res.n; for _i=1,_res.n do _sp=_sp+1; _st[_sp]=_res[_i] end
       elseif _nr>0 then for _i=1,_nr do _sp=_sp+1; _st[_sp]=_res[_i] end end
+    elseif _op==__OP_GETGLOBAL__ then
+      local _x=_code[_ip]; _ip=_ip+1; local _cv=nil; do local _pi=_poolperm[_x]; _cv=_poolcache[_pi]; if _cv==nil then local _php=0; if _pi>1 then _php=5381; local _spv=_P[_pi-1]; for _k=1,#_spv do _php=(_php*33+string.byte(_spv,_k))%4294967296 end end; local _bs=_s32g(_bx(_s32g(_bx(_bx(_s0,_php)%4294967296,(_pi*2654435761)%4294967296)%4294967296)%4294967296,_pi)%4294967296); local _st=_sxinit(_bs); for _rj=1,21 do _sxnext(_st) end; local _s=_P[_pi]; local _o={}; for _j=1,#_s do local _zh,_zl=_sxnext(_st); local _eb=string.byte(_s,_j); local _rr=(((_zl/65536))//1%7)+1; local _pw=2^_rr; local _xb=(((_eb/_pw))//1+(_eb%_pw)*(256/_pw))%256; _o[_j]=string.char(_bx(_bx(_bx(_lvIsb[_xb],((_zh/16777216))//1),((_zl/256))//1%256),_bx(((_zh/65536))//1%256,((_zl/16777216))//1%256))) end; local _raw=""; if #_o>4096 then _raw=table.concat(_o) else for _j=1,#_o do _raw=_raw.._o[_j] end end; local _t=string.byte(_raw,1); if _t==115 then local _parts={}; local _pos=2; while true do local _ln=string.byte(_raw,_pos); if _ln==nil or _ln==0 then break end; local _fr=""; for _k=_pos+1,_pos+_ln do _fr=_fr..string.char(string.byte(_raw,_k)); string.char(1) end; _parts[#_parts+1]=_fr; string.char(1); _pos=_pos+_ln+1 end; _cv=""; if #_parts>64 then _cv=table.concat(_parts) else for _j=1,#_parts do _cv=_cv.._parts[_j] end end elseif _t==110 then local _ns=""; for _k=2,#_raw do _ns=_ns..string.char(string.byte(_raw,_k)); string.char(1) end; _cv=tonumber(_ns) elseif _t==116 then _cv=true elseif _t==102 then _cv=false end; _poolcache[_pi]=_cv end end; _sp=_sp+1; _st[_sp]=_env[_cv]
+    elseif _op==__OP_LOADK__ then
+      local _x=_code[_ip]; _ip=_ip+1; local _cv=nil; do local _pi=_poolperm[_x]; _cv=_poolcache[_pi]; if _cv==nil then local _php=0; if _pi>1 then _php=5381; local _spv=_P[_pi-1]; for _k=1,#_spv do _php=(_php*33+string.byte(_spv,_k))%4294967296 end end; local _bs=_s32g(_bx(_s32g(_bx(_bx(_s0,_php)%4294967296,(_pi*2654435761)%4294967296)%4294967296)%4294967296,_pi)%4294967296); local _st=_sxinit(_bs); for _rj=1,21 do _sxnext(_st) end; local _s=_P[_pi]; local _o={}; for _j=1,#_s do local _zh,_zl=_sxnext(_st); local _eb=string.byte(_s,_j); local _rr=(((_zl/65536))//1%7)+1; local _pw=2^_rr; local _xb=(((_eb/_pw))//1+(_eb%_pw)*(256/_pw))%256; _o[_j]=string.char(_bx(_bx(_bx(_lvIsb[_xb],((_zh/16777216))//1),((_zl/256))//1%256),_bx(((_zh/65536))//1%256,((_zl/16777216))//1%256))) end; local _raw=""; if #_o>4096 then _raw=table.concat(_o) else for _j=1,#_o do _raw=_raw.._o[_j] end end; local _t=string.byte(_raw,1); if _t==115 then local _parts={}; local _pos=2; while true do local _ln=string.byte(_raw,_pos); if _ln==nil or _ln==0 then break end; local _fr=""; for _k=_pos+1,_pos+_ln do _fr=_fr..string.char(string.byte(_raw,_k)); string.char(1) end; _parts[#_parts+1]=_fr; string.char(1); _pos=_pos+_ln+1 end; _cv=""; if #_parts>64 then _cv=table.concat(_parts) else for _j=1,#_parts do _cv=_cv.._parts[_j] end end elseif _t==110 then local _ns=""; for _k=2,#_raw do _ns=_ns..string.char(string.byte(_raw,_k)); string.char(1) end; _cv=tonumber(_ns) elseif _t==116 then _cv=true elseif _t==102 then _cv=false end; _poolcache[_pi]=_cv end end; _sp=_sp+1; _st[_sp]=_cv
+    elseif _op==__OP_GETLOCAL__ then
+      local _x=_code[_ip]; _ip=_ip+1; _sp=_sp+1; local _b=_locs[_x]; if _b then _st[_sp]=_b.v end
+    elseif _op==__OP_SETLOCAL__ then
+      local _x=_code[_ip]; _ip=_ip+1; local _v=_st[_sp]; _st[_sp]=nil; _sp=_sp-1; local _b=_locs[_x]; if _b then _b.v=_v else _locs[_x]={v=_v} end
+    elseif _op==__OP_GETFIELD__ then
+      local _x=_code[_ip]; _ip=_ip+1; local _pv=_st[_sp]; local _cv=nil; do local _pi=_poolperm[_x]; _cv=_poolcache[_pi]; if _cv==nil then local _php=0; if _pi>1 then _php=5381; local _spv=_P[_pi-1]; for _k=1,#_spv do _php=(_php*33+string.byte(_spv,_k))%4294967296 end end; local _bs=_s32g(_bx(_s32g(_bx(_bx(_s0,_php)%4294967296,(_pi*2654435761)%4294967296)%4294967296)%4294967296,_pi)%4294967296); local _st=_sxinit(_bs); for _rj=1,21 do _sxnext(_st) end; local _s=_P[_pi]; local _o={}; for _j=1,#_s do local _zh,_zl=_sxnext(_st); local _eb=string.byte(_s,_j); local _rr=(((_zl/65536))//1%7)+1; local _pw=2^_rr; local _xb=(((_eb/_pw))//1+(_eb%_pw)*(256/_pw))%256; _o[_j]=string.char(_bx(_bx(_bx(_lvIsb[_xb],((_zh/16777216))//1),((_zl/256))//1%256),_bx(((_zh/65536))//1%256,((_zl/16777216))//1%256))) end; local _raw=""; if #_o>4096 then _raw=table.concat(_o) else for _j=1,#_o do _raw=_raw.._o[_j] end end; local _t=string.byte(_raw,1); if _t==115 then local _parts={}; local _pos=2; while true do local _ln=string.byte(_raw,_pos); if _ln==nil or _ln==0 then break end; local _fr=""; for _k=_pos+1,_pos+_ln do _fr=_fr..string.char(string.byte(_raw,_k)); string.char(1) end; _parts[#_parts+1]=_fr; string.char(1); _pos=_pos+_ln+1 end; _cv=""; if #_parts>64 then _cv=table.concat(_parts) else for _j=1,#_parts do _cv=_cv.._parts[_j] end end elseif _t==110 then local _ns=""; for _k=2,#_raw do _ns=_ns..string.char(string.byte(_raw,_k)); string.char(1) end; _cv=tonumber(_ns) elseif _t==116 then _cv=true elseif _t==102 then _cv=false end; _poolcache[_pi]=_cv end end; _st[_sp]=_pv[_cv]
+    elseif _op==__OP_SETFIELD__ then
+      local _x=_code[_ip]; _ip=_ip+1; local _pv=_st[_sp]; _st[_sp]=nil; _sp=_sp-1; local _cv=nil; do local _pi=_poolperm[_x]; _cv=_poolcache[_pi]; if _cv==nil then local _php=0; if _pi>1 then _php=5381; local _spv=_P[_pi-1]; for _k=1,#_spv do _php=(_php*33+string.byte(_spv,_k))%4294967296 end end; local _bs=_s32g(_bx(_s32g(_bx(_bx(_s0,_php)%4294967296,(_pi*2654435761)%4294967296)%4294967296)%4294967296,_pi)%4294967296); local _st=_sxinit(_bs); for _rj=1,21 do _sxnext(_st) end; local _s=_P[_pi]; local _o={}; for _j=1,#_s do local _zh,_zl=_sxnext(_st); local _eb=string.byte(_s,_j); local _rr=(((_zl/65536))//1%7)+1; local _pw=2^_rr; local _xb=(((_eb/_pw))//1+(_eb%_pw)*(256/_pw))%256; _o[_j]=string.char(_bx(_bx(_bx(_lvIsb[_xb],((_zh/16777216))//1),((_zl/256))//1%256),_bx(((_zh/65536))//1%256,((_zl/16777216))//1%256))) end; local _raw=""; if #_o>4096 then _raw=table.concat(_o) else for _j=1,#_o do _raw=_raw.._o[_j] end end; local _t=string.byte(_raw,1); if _t==115 then local _parts={}; local _pos=2; while true do local _ln=string.byte(_raw,_pos); if _ln==nil or _ln==0 then break end; local _fr=""; for _k=_pos+1,_pos+_ln do _fr=_fr..string.char(string.byte(_raw,_k)); string.char(1) end; _parts[#_parts+1]=_fr; string.char(1); _pos=_pos+_ln+1 end; _cv=""; if #_parts>64 then _cv=table.concat(_parts) else for _j=1,#_parts do _cv=_cv.._parts[_j] end end elseif _t==110 then local _ns=""; for _k=2,#_raw do _ns=_ns..string.char(string.byte(_raw,_k)); string.char(1) end; _cv=tonumber(_ns) elseif _t==116 then _cv=true elseif _t==102 then _cv=false end; _poolcache[_pi]=_cv end end; _st[_sp][_cv]=_pv
+    elseif _op==__OP_GETTABLE__ then
+      local _k=_st[_sp]; local _t=_st[_sp-1]; _st[_sp]=nil; _st[_sp-1]=_t[_k]; _sp=_sp-1
+    elseif _op==__OP_SETTABLE__ then
+      local _v=_st[_sp]; local _k=_st[_sp-1]; _st[_sp]=nil; _st[_sp-1]=nil; _sp=_sp-2; _st[_sp][_k]=_v
+    elseif _op==__OP_EQ__ then
+      local _b=_st[_sp]; local _a=_st[_sp-1]; _st[_sp]=nil; _sp=_sp-1; _st[_sp]=(_a==_b)
+    elseif _op==__OP_NE__ then
+      local _b=_st[_sp]; local _a=_st[_sp-1]; _st[_sp]=nil; _sp=_sp-1; _st[_sp]=(_a~=_b)
+    elseif _op==__OP_LT__ then
+      local _b=_st[_sp]; local _a=_st[_sp-1]; _st[_sp]=nil; _sp=_sp-1; _st[_sp]=(_a<_b)
+    elseif _op==__OP_LE__ then
+      local _b=_st[_sp]; local _a=_st[_sp-1]; _st[_sp]=nil; _sp=_sp-1; _st[_sp]=(_a<=_b)
+    elseif _op==__OP_ADD__ then
+      local _b=_st[_sp]; local _a=_st[_sp-1]; _st[_sp]=nil; _sp=_sp-1; _st[_sp]=_a+_b
+    elseif _op==__OP_SUB__ then
+      local _b=_st[_sp]; local _a=_st[_sp-1]; _st[_sp]=nil; _sp=_sp-1; _st[_sp]=_a-_b
+    elseif _op==__OP_MUL__ then
+      local _b=_st[_sp]; local _a=_st[_sp-1]; _st[_sp]=nil; _sp=_sp-1; _st[_sp]=_a*_b
+    elseif _op==__OP_DIV__ then
+      local _b=_st[_sp]; local _a=_st[_sp-1]; _st[_sp]=nil; _sp=_sp-1; _st[_sp]=_a/_b
+    elseif _op==__OP_MOD__ then
+      local _b=_st[_sp]; local _a=_st[_sp-1]; _st[_sp]=nil; _sp=_sp-1; _st[_sp]=_a%_b
+    elseif _op==__OP_JMP__ then
+      _ip=_code[_ip]
+    elseif _op==__OP_JMPFALSE__ then
+      local _addr=_code[_ip]; _ip=_ip+1; local _v=_st[_sp]; _st[_sp]=nil; _sp=_sp-1; if not _v then _ip=_addr end
+    elseif _op==__OP_JMPFALSEPOP__ then
+      local _addr=_code[_ip]; _ip=_ip+1; if not _st[_sp] then _ip=_addr end
+    elseif _op==__OP_JMPTRUEPOP__ then
+      local _addr=_code[_ip]; _ip=_ip+1; if _st[_sp] then _ip=_addr end
+    elseif _op==__OP_RETURN__ then
+      local _nf=_code[_ip]; local _mr=_code[_ip+1]; _ip=_ip+2
+      local _cnt=_nf+(_mr==1 and _ln or 0)
+      local _res={}
+      for _i=1,_cnt do _res[_i]=_st[_sp-_cnt+_i] end
+      return _unpack(_res,1,_cnt)
+    elseif _op==__OP_NEWTABLE__ then
+      _sp=_sp+1; _st[_sp]={}
+    elseif _op==__OP_SETLIST__ then
+      local _start=_code[_ip]; local _cnt=_code[_ip+1]; _ip=_ip+2
+      if _cnt==-1 then _cnt=_ln end
+      local _t=_st[_sp-_cnt]
+      for _i=1,_cnt do _t[_start+_i-1]=_st[_sp-_cnt+_i]; _st[_sp-_cnt+_i]=nil end
+      _sp=_sp-_cnt
+    elseif _op==__OP_NEWBOX__ then
+      local _x=_code[_ip]; _ip=_ip+1; local _v=_st[_sp]; _st[_sp]=nil; _sp=_sp-1; _locs[_x]={v=_v}
+    elseif _op==__OP_GETUP__ then
+      local _x=_code[_ip]; _ip=_ip+1; _sp=_sp+1; local _b=_ups[_x]; if _b then _st[_sp]=_b.v end
+    elseif _op==__OP_SETUP__ then
+      local _x=_code[_ip]; _ip=_ip+1; local _v=_st[_sp]; _st[_sp]=nil; _sp=_sp-1; local _b=_ups[_x]; if _b then _b.v=_v else _ups[_x]={v=_v} end
+    elseif _op==__OP_MAKEFUNC__ then
+      local _px=_code[_ip]; local _nu=_code[_ip+1]; _ip=_ip+2
+      local _ups2={}
+      for _i=1,_nu do local _k=_code[_ip]; local _x=_code[_ip+1]; _ip=_ip+2; if _k==0 then _ups2[_i]=_locs[_x] else _ups2[_i]=_ups[_x] end end
+      _sp=_sp+1; _st[_sp]=_make(_protos[_px],_ups2)
+    elseif _op==__OP_FORLOOP__ then
+      local _addr=_code[_ip]; local _is=_code[_ip+1]; local _ls=_code[_ip+2]; local _ss=_code[_ip+3]; _ip=_ip+4
+      local _bb=_locs[_is]; local _lm=_locs[_ls].v; local _stp=_locs[_ss].v
+      _bb.v=_bb.v+_stp
+      if not ((_stp>0 and _bb.v>_lm) or (_stp<=0 and _bb.v<_lm)) then _ip=_addr end
+    elseif _op==__OP_FORPREP__ then
+      local _addr=_code[_ip]; local _is=_code[_ip+1]; local _ls=_code[_ip+2]; local _ss=_code[_ip+3]; _ip=_ip+4
+      local _ix=_locs[_is].v; local _lm=_locs[_ls].v; local _stp=_locs[_ss].v
+      if (_stp>0 and _ix>_lm) or (_stp<=0 and _ix<_lm) then _ip=_addr end
+    elseif _op==__OP_TFORLOOP__ then
+      local _addr=_code[_ip]; local _nv=_code[_ip+1]; local _sb=_code[_ip+2]; _ip=_ip+3
+      local _res=table.pack(_st[_sp-2](_st[_sp-1],_st[_sp]))
+      if _res[1]==nil then _ip=_addr else _st[_sp]=_res[1]; for _i=1,_nv do _locs[_sb+_i-1]={v=_res[_i]} end end
+    elseif _op==__OP_GENITER__ then
+      local _c=_st[_sp]; local _b=_st[_sp-1]; local _a=_st[_sp-2]
+      local _f,_s2,_v=_geniter(_a,_b,_c)
+      _st[_sp-2]=_f; _st[_sp-1]=_s2; _st[_sp]=_v
+    elseif _op==__OP_CONCATN__ then
+      local _n=_code[_ip]; _ip=_ip+1
+      local _parts={}
+      for _i=1,_n do _parts[_i]=_st[_sp-_n+_i]; _st[_sp-_n+_i]=nil end
+      _sp=_sp-_n; _sp=_sp+1; _st[_sp]=table.concat(_parts,"")
+    elseif _op==__OP_LEN__ then
+      _st[_sp]=#_st[_sp]
+    elseif _op==__OP_UNM__ then
+      _st[_sp]=-_st[_sp]
+    elseif _op==__OP_NOT__ then
+      _st[_sp]=not _st[_sp]
+    elseif _op==__OP_POP__ then
+      _st[_sp]=nil; _sp=_sp-1
+    elseif _op==__OP_LOADNIL__ then
+      _sp=_sp+1; _st[_sp]=nil
+    elseif _op==__OP_ADJUST__ then
+      local _k=_code[_ip]; _ip=_ip+1
+      if _ln>_k then for _i=1,(_ln-_k) do _st[_sp]=nil; _sp=_sp-1 end
+      elseif _ln<_k then for _i=1,(_k-_ln) do _sp=_sp+1; _st[_sp]=nil end end
+    elseif _op==__OP_DUP__ then
+      _sp=_sp+1; _st[_sp]=_st[_sp-1]
+    elseif _op==__OP_ROT2__ then
+      local _a=_st[_sp]; _st[_sp]=_st[_sp-1]; _st[_sp-1]=_a
+    elseif _op==__OP_ROT3__ then
+      local _a=_st[_sp-2]; _st[_sp-2]=_st[_sp-1]; _st[_sp-1]=_st[_sp]; _st[_sp]=_a
     elseif _op==__OP_TAILCALL__ then
       local _nf=_code[_ip]; local _mr=_code[_ip+1]; _ip=_ip+2
       local _na2=_nf+(_mr==1 and _ln or 0)
@@ -2456,55 +2525,21 @@ _run=function(_proto,_ups,_args)
         local _res=table.pack(_f(_unpack(_argv,1,_na2)))
         return _unpack(_res,1,_res.n)
       end
-    elseif _op==__OP_RETURN__ then
-      local _nf=_code[_ip]; local _mr=_code[_ip+1]; _ip=_ip+2
-      local _cnt=_nf+(_mr==1 and _ln or 0)
-      local _res={}
-      for _i=1,_cnt do _res[_i]=_st[_sp-_cnt+_i] end
-      return _unpack(_res,1,_cnt)
     elseif _op==__OP_RETURNVARARG__ then
       return _unpack(_va,1,_nva)
-    elseif _op==__OP_JMP__ then
-      _ip=_code[_ip]
-    elseif _op==__OP_JMPFALSE__ then
-      local _addr=_code[_ip]; _ip=_ip+1; local _v=_st[_sp]; _st[_sp]=nil; _sp=_sp-1; if not _v then _ip=_addr end
-    elseif _op==__OP_JMPFALSEPOP__ then
-      local _addr=_code[_ip]; _ip=_ip+1; if not _st[_sp] then _ip=_addr end
-    elseif _op==__OP_JMPTRUEPOP__ then
-      local _addr=_code[_ip]; _ip=_ip+1; if _st[_sp] then _ip=_addr end
-    elseif _op==__OP_EQ__ then
-      local _b=_st[_sp]; local _a=_st[_sp-1]; _st[_sp]=nil; _sp=_sp-1; _st[_sp]=(_a==_b)
-    elseif _op==__OP_NE__ then
-      local _b=_st[_sp]; local _a=_st[_sp-1]; _st[_sp]=nil; _sp=_sp-1; _st[_sp]=(_a~=_b)
-    elseif _op==__OP_LT__ then
-      local _b=_st[_sp]; local _a=_st[_sp-1]; _st[_sp]=nil; _sp=_sp-1; _st[_sp]=(_a<_b)
-    elseif _op==__OP_LE__ then
-      local _b=_st[_sp]; local _a=_st[_sp-1]; _st[_sp]=nil; _sp=_sp-1; _st[_sp]=(_a<=_b)
-    elseif _op==__OP_ADD__ then
-      local _b=_st[_sp]; local _a=_st[_sp-1]; _st[_sp]=nil; _sp=_sp-1; _st[_sp]=_a+_b
-    elseif _op==__OP_SUB__ then
-      local _b=_st[_sp]; local _a=_st[_sp-1]; _st[_sp]=nil; _sp=_sp-1; _st[_sp]=_a-_b
-    elseif _op==__OP_MUL__ then
-      local _b=_st[_sp]; local _a=_st[_sp-1]; _st[_sp]=nil; _sp=_sp-1; _st[_sp]=_a*_b
-    elseif _op==__OP_DIV__ then
-      local _b=_st[_sp]; local _a=_st[_sp-1]; _st[_sp]=nil; _sp=_sp-1; _st[_sp]=_a/_b
-    elseif _op==__OP_MOD__ then
-      local _b=_st[_sp]; local _a=_st[_sp-1]; _st[_sp]=nil; _sp=_sp-1; _st[_sp]=_a%_b
-    elseif _op==__OP_POW__ then
-      local _b=_st[_sp]; local _a=_st[_sp-1]; _st[_sp]=nil; _sp=_sp-1; _st[_sp]=_a^_b
+    elseif _op==__OP_GETVARARG__ then
+      local _x=_code[_ip]; _ip=_ip+1; _sp=_sp+1; _st[_sp]=_va[_x]
+    elseif _op==__OP_GETVARARGALL__ then
+      for _i=1,_nva do _sp=_sp+1; _st[_sp]=_va[_i] end; _ln=_nva
+    elseif _op==__OP_TOSTR__ then
+      local _v=_st[_sp]; local _tv=type(_v)
+      if _tv=="string" then _st[_sp]=_v
+      elseif _tv=="number" or _tv=="boolean" then _st[_sp]=tostring(_v)
+      else error("attempt to interpolate a ".._tv.." value") end
     elseif _op==__OP_FLOORDIV__ then
       local _b=_st[_sp]; local _a=_st[_sp-1]; _st[_sp]=nil; _sp=_sp-1; _st[_sp]=((_a/_b))//1
-    elseif _op==__OP_UNM__ then
-      _st[_sp]=-_st[_sp]
-    elseif _op==__OP_NOT__ then
-      _st[_sp]=not _st[_sp]
-    elseif _op==__OP_LEN__ then
-      _st[_sp]=#_st[_sp]
-    elseif _op==__OP_CONCATN__ then
-      local _n=_code[_ip]; _ip=_ip+1
-      local _parts={}
-      for _i=1,_n do _parts[_i]=_st[_sp-_n+_i]; _st[_sp-_n+_i]=nil end
-      _sp=_sp-_n; _sp=_sp+1; _st[_sp]=table.concat(_parts,"")
+    elseif _op==__OP_POW__ then
+      local _b=_st[_sp]; local _a=_st[_sp-1]; _st[_sp]=nil; _sp=_sp-1; _st[_sp]=_a^_b
     elseif _op==__OP_BITAND__ then
       local _b=_st[_sp]; local _a=_st[_sp-1]; _st[_sp]=nil; _sp=_sp-1; _st[_sp]=bit32.band(_a,_b)
     elseif _op==__OP_BITOR__ then
@@ -2517,49 +2552,14 @@ _run=function(_proto,_ups,_args)
       local _b=_st[_sp]; local _a=_st[_sp-1]; _st[_sp]=nil; _sp=_sp-1; _st[_sp]=bit32.rshift(_a,_b)
     elseif _op==__OP_BITNOT__ then
       _st[_sp]=bit32.bnot(_st[_sp])
-    elseif _op==__OP_FORPREP__ then
-      local _addr=_code[_ip]; local _is=_code[_ip+1]; local _ls=_code[_ip+2]; local _ss=_code[_ip+3]; _ip=_ip+4
-      local _ix=_locs[_is].v; local _lm=_locs[_ls].v; local _stp=_locs[_ss].v
-      if (_stp>0 and _ix>_lm) or (_stp<=0 and _ix<_lm) then _ip=_addr end
-    elseif _op==__OP_FORLOOP__ then
-      local _addr=_code[_ip]; local _is=_code[_ip+1]; local _ls=_code[_ip+2]; local _ss=_code[_ip+3]; _ip=_ip+4
-      local _bb=_locs[_is]; local _lm=_locs[_ls].v; local _stp=_locs[_ss].v
-      _bb.v=_bb.v+_stp
-      if not ((_stp>0 and _bb.v>_lm) or (_stp<=0 and _bb.v<_lm)) then _ip=_addr end
-    elseif _op==__OP_GENITER__ then
-      local _c=_st[_sp]; local _b=_st[_sp-1]; local _a=_st[_sp-2]
-      local _f,_s2,_v=_geniter(_a,_b,_c)
-      _st[_sp-2]=_f; _st[_sp-1]=_s2; _st[_sp]=_v
-    elseif _op==__OP_TFORLOOP__ then
-      local _addr=_code[_ip]; local _nv=_code[_ip+1]; local _sb=_code[_ip+2]; _ip=_ip+3
-      local _res=table.pack(_st[_sp-2](_st[_sp-1],_st[_sp]))
-      if _res[1]==nil then _ip=_addr else _st[_sp]=_res[1]; for _i=1,_nv do _locs[_sb+_i-1]={v=_res[_i]} end end
-    elseif _op==__OP_MAKEFUNC__ then
-      local _px=_code[_ip]; local _nu=_code[_ip+1]; _ip=_ip+2
-      local _ups2={}
-      for _i=1,_nu do local _k=_code[_ip]; local _x=_code[_ip+1]; _ip=_ip+2; if _k==0 then _ups2[_i]=_locs[_x] else _ups2[_i]=_ups[_x] end end
-      _sp=_sp+1; _st[_sp]=_make(_protos[_px],_ups2)
-    elseif _op==__OP_ADJUST__ then
-      local _k=_code[_ip]; _ip=_ip+1
-      if _ln>_k then for _i=1,(_ln-_k) do _st[_sp]=nil; _sp=_sp-1 end
-      elseif _ln<_k then for _i=1,(_k-_ln) do _sp=_sp+1; _st[_sp]=nil end end
-    elseif _op==__OP_TOSTR__ then
-      local _v=_st[_sp]; local _tv=type(_v)
-      if _tv=="string" then _st[_sp]=_v
-      elseif _tv=="number" or _tv=="boolean" then _st[_sp]=tostring(_v)
-      else error("attempt to interpolate a ".._tv.." value") end
-    elseif _op==__OP_DUP__ then
-      _sp=_sp+1; _st[_sp]=_st[_sp-1]
-    elseif _op==__OP_ROT2__ then
-      local _a=_st[_sp]; _st[_sp]=_st[_sp-1]; _st[_sp-1]=_a
-    elseif _op==__OP_ROT3__ then
-      local _a=_st[_sp-2]; _st[_sp-2]=_st[_sp-1]; _st[_sp-1]=_st[_sp]; _st[_sp]=_a
     elseif _op==__OP_FAKE1__ then
       local _d1=(_ip*1103515245)%4294967296; _d1=_s32g(_d1); _ip=_ip+1
     elseif _op==__OP_FAKE2__ then
       local _d2=(_ip*22695477)%4294967296; _d2=_s32g(_d2); _ip=_ip+2
     elseif _op==__OP_FAKE3__ then
-      local _d3=(_ip*1566083941)%4294967296; _d3=_s32g(_d3); _ip=_ip+3
+      local _d3=(_ip*1566083941)%4294967296; _d3=_s32g(_d3); _ip=_ip+3    elseif _op==__OP_SETGLOBAL__ then
+      local _x=_code[_ip]; _ip=_ip+1; local _pv=_st[_sp]; _st[_sp]=nil; _sp=_sp-1; local _cv=nil; do local _pi=_poolperm[_x]; _cv=_poolcache[_pi]; if _cv==nil then local _php=0; if _pi>1 then _php=5381; local _spv=_P[_pi-1]; for _k=1,#_spv do _php=(_php*33+string.byte(_spv,_k))%4294967296 end end; local _bs=_s32g(_bx(_s32g(_bx(_bx(_s0,_php)%4294967296,(_pi*2654435761)%4294967296)%4294967296)%4294967296,_pi)%4294967296); local _st=_sxinit(_bs); for _rj=1,21 do _sxnext(_st) end; local _s=_P[_pi]; local _o={}; for _j=1,#_s do local _zh,_zl=_sxnext(_st); local _eb=string.byte(_s,_j); local _rr=(((_zl/65536))//1%7)+1; local _pw=2^_rr; local _xb=(((_eb/_pw))//1+(_eb%_pw)*(256/_pw))%256; _o[_j]=string.char(_bx(_bx(_bx(_lvIsb[_xb],((_zh/16777216))//1),((_zl/256))//1%256),_bx(((_zh/65536))//1%256,((_zl/16777216))//1%256))) end; local _raw=""; if #_o>4096 then _raw=table.concat(_o) else for _j=1,#_o do _raw=_raw.._o[_j] end end; local _t=string.byte(_raw,1); if _t==115 then local _parts={}; local _pos=2; while true do local _ln=string.byte(_raw,_pos); if _ln==nil or _ln==0 then break end; local _fr=""; for _k=_pos+1,_pos+_ln do _fr=_fr..string.char(string.byte(_raw,_k)); string.char(1) end; _parts[#_parts+1]=_fr; string.char(1); _pos=_pos+_ln+1 end; _cv=""; if #_parts>64 then _cv=table.concat(_parts) else for _j=1,#_parts do _cv=_cv.._parts[_j] end end elseif _t==110 then local _ns=""; for _k=2,#_raw do _ns=_ns..string.char(string.byte(_raw,_k)); string.char(1) end; _cv=tonumber(_ns) elseif _t==116 then _cv=true elseif _t==102 then _cv=false end; _poolcache[_pi]=_cv end end; _env[_cv]=_pv
+
     else
       if getgenv and getgenv()._lv_report then pcall(getgenv()._lv_report,"integrity") end return
     end
@@ -2698,7 +2698,7 @@ _LV_ALPHA = "abcdefghijklmnop"
 _LV_NONCES = {}
 _LV_TOKENS = {}
 _LV_KW = {"and", "break", "do", "else", "elseif", "end", "false", "for", "function", "goto", "if", "in", "local", "nil", "not", "or", "repeat", "return", "then", "true", "until", "while",
-          "string", "table", "debug", "bit32", "loadstring", "warn", "game", "workspace", "_G", "getgenv", "gethwid", "identifyexecutor", "os", "task", "math", "pcall", "tostring", "tonumber", "type", "pairs", "ipairs", "print", "error", "select", "rawget", "rawset", "setmetatable", "Instance", "Enum", "UDim2", "tick", "typeof"}
+          "string", "table", "debug", "key", "url", "version", "script", "script2", "bit32", "loadstring", "warn", "game", "workspace", "_G", "getgenv", "gethwid", "identifyexecutor", "os", "task", "math", "pcall", "tostring", "tonumber", "type", "pairs", "ipairs", "print", "error", "select", "rawget", "rawset", "setmetatable", "Instance", "Enum", "UDim2", "tick", "typeof"}
 
 
 def _lv_seed(key, hwid_hash, nonce=""):
@@ -2790,7 +2790,7 @@ def _lv_names():
             "kb", "key", "ga", "gb", "gc", "svc", "plr", "sig", "non", "exname", "hsvc", "url", "resp", "nl", "head", "parts", "part", "pl", "isc", "di", "dbl", "okq", "sq", "okv", "srcv", "lsv", "bcn", "tok", "want", "hh", "al", "ah", "src", "bu",
             "cat", "bor", "mul", "decp", "decs", "s2f", "seed", "seedb", "tsd", "ssd", "ss", "oo", "tbl", "sd", "st2", "pc", "pp", "c", "posb", "r", "ad", "x", "p", "aa", "bb", "bl", "bh", "ll", "mid", "fn", "reason", "fnv0", "pml", "pmh",
             "m16", "m256", "m64k", "m32", "c61", "c29", "c17", "c73", "cinv", "c7", "c8", "s3", "s4", "s5", "s8", "s13", "s16", "s17", "s24", "lcgm", "lcgt", "m257",
-            "strblk", "strwconn", "strwbad", "strwsess", "strwload", "strsvc", "strana", "strply", "strauth", "strbcnu", "strunk", "ptbl"]
+            "strblk", "strwconn", "strwbad", "strwsess", "strwload", "strsvc", "strana", "strply", "strauth", "strbcnu", "strunk", "ptbl", "lcglo", "lcghi", "s2lo", "s2hi"]
     used = set(_LV_KW)
     out = {}
     for logical in need:
@@ -2845,6 +2845,8 @@ local @@s16@@=__S16__
 local @@s17@@=__S17__
 local @@s24@@=__S24__
 local @@lcgm@@=__LCGM__
+local @@lcglo@@=__LCGLO__
+local @@lcghi@@=__LCGHI__
 local @@lcgt@@=__LCGT__
 local @@m257@@=__M257__
 local @@alpha@@="abcdefghijklmnop"
@@ -2870,7 +2872,9 @@ local @@c@@=@@tbl@@[@@i@@]
 @@st@@=@@bx@@(@@st@@,@@ls@@(@@st@@,@@s13@@))
 @@st@@=@@bx@@(@@st@@,@@rs@@(@@st@@,@@s17@@))
 @@st@@=@@bx@@(@@st@@,@@ls@@(@@st@@,@@s5@@))
-@@st2@@=@@mul@@(@@st2@@,@@lcgm@@)
+local @@al@@=@@st2@@%@@m64k@@
+local @@ah@@=(@@st2@@-@@al@@)/@@m64k@@
+@@st2@@=(@@al@@*@@lcglo@@+((@@al@@*@@lcghi@@+@@ah@@*@@lcglo@@)%@@m64k@@)*@@m64k@@)%@@m32@@
 @@st2@@=(@@st2@@+@@lcgt@@+@@pc@@*@@m257@@)%@@m32@@
 @@st2@@=@@bx@@(@@st2@@,@@rs@@(@@st@@,@@s16@@))
 @@st2@@=@@bx@@(@@st2@@,@@ls@@(@@st2@@,@@s13@@))
@@ -2968,6 +2972,8 @@ local @@s16@@=__S16__
 local @@s17@@=__S17__
 local @@s24@@=__S24__
 local @@lcgm@@=__LCGM__
+local @@lcglo@@=__LCGLO__
+local @@lcghi@@=__LCGHI__
 local @@lcgt@@=__LCGT__
 local @@m257@@=__M257__
 local @@alpha@@="abcdefghijklmnop"
@@ -2993,7 +2999,9 @@ local @@c@@=@@tbl@@[@@i@@]
 @@st@@=@@bx@@(@@st@@,@@ls@@(@@st@@,@@s13@@))
 @@st@@=@@bx@@(@@st@@,@@rs@@(@@st@@,@@s17@@))
 @@st@@=@@bx@@(@@st@@,@@ls@@(@@st@@,@@s5@@))
-@@st2@@=@@mul@@(@@st2@@,@@lcgm@@)
+local @@al@@=@@st2@@%@@m64k@@
+local @@ah@@=(@@st2@@-@@al@@)/@@m64k@@
+@@st2@@=(@@al@@*@@lcglo@@+((@@al@@*@@lcghi@@+@@ah@@*@@lcglo@@)%@@m64k@@)*@@m64k@@)%@@m32@@
 @@st2@@=(@@st2@@+@@lcgt@@+@@pc@@*@@m257@@)%@@m32@@
 @@st2@@=@@bx@@(@@st2@@,@@rs@@(@@st@@,@@s16@@))
 @@st2@@=@@bx@@(@@st2@@,@@ls@@(@@st2@@,@@s13@@))
@@ -3146,6 +3154,10 @@ def _lv_consts(txt):
         .replace("__LCGT__", _lv_expr(1013904223))
         .replace("__S2A__", _lv_expr(2246822507))
         .replace("__S2B__", _lv_expr(3266489909))
+        .replace("__LCGLO__", _lv_expr(26125))
+        .replace("__LCGHI__", _lv_expr(25))
+        .replace("__MULLO__", _lv_expr(51819))
+        .replace("__MULHI__", _lv_expr(34283))
         .replace("__A32__", "a" * 32)
         .replace("@@A32@@", "a" * 32))
 
@@ -3170,6 +3182,162 @@ def _lv_strblob(s):
     return _lv_letters(str(s).encode("utf-8"))
 
 
+_LV_DECODER = """-- luavault v1.1 best panel bot
+local @@one@@=#"a"
+local @@two@@=@@one@@+@@one@@
+local @@Pw@@={}@@Pw@@[@@one@@]=@@two@@
+for @@i@@=@@two@@,#"@@A32@@" do @@Pw@@[@@i@@]=@@Pw@@[@@i@@-@@one@@]*@@two@@ end
+local @@chr@@=string.char
+local @@cat@@=table.concat
+local @@genv@@=(getgenv and getgenv()) or _G
+local @@btt@@=@@genv@@["bit"..@@chr@@(__C51__)..@@chr@@(__C50__)] or _G["bit"..@@chr@@(__C51__)..@@chr@@(__C50__)]
+local @@bx@@=@@btt@@.bxor
+local @@ls@@=@@btt@@.lshift
+local @@rs@@=@@btt@@.rshift
+local @@bor@@=@@btt@@.bor
+local @@sub@@=string.sub
+local @@lsv@@=loadstring
+local @@m16@@=__M16__
+local @@m256@@=__M256__
+local @@m64k@@=__M65536__
+local @@m32@@=__M4294967296__
+local @@c61@@=__C61__
+local @@c29@@=__C29__
+local @@c17@@=__C17__
+local @@c73@@=__C73__
+local @@cinv@@=__CINV__
+local @@c7@@=__C7__
+local @@c8@@=__C8__
+local @@s3@@=__S3__
+local @@s4@@=__S4__
+local @@s5@@=__S5__
+local @@s8@@=__S8__
+local @@s13@@=__S13__
+local @@s16@@=__S16__
+local @@s17@@=__S17__
+local @@s24@@=__S24__
+local @@lcgm@@=__LCGM__
+local @@lcglo@@=__LCGLO__
+local @@lcghi@@=__LCGHI__
+local @@lcgt@@=__LCGT__
+local @@m257@@=__M257__
+local @@alpha@@="abcdefghijklmnop"
+local @@lut@@={}
+for @@i@@=@@one@@,#@@alpha@@ do @@lut@@[@@sub@@(@@alpha@@,@@i@@,@@i@@)]=@@i@@-@@one@@ end
+local @@mul@@=function(@@aa@@,@@bb@@)
+local @@al@@=@@aa@@%@@m64k@@
+local @@ah@@=(@@aa@@-@@al@@)/@@m64k@@
+local @@bl@@=@@bb@@%@@m64k@@
+local @@bh@@=(@@bb@@-@@bl@@)/@@m64k@@
+local @@ll@@=@@al@@*@@bl@@
+local @@mid@@=(@@al@@*@@bh@@+@@ah@@*@@bl@@)%@@m64k@@
+return (@@ll@@+@@mid@@*@@m64k@@)%@@m32@@
+end
+local @@decp@@=function(@@tbl@@,@@sd@@)
+local @@st@@=@@sd@@
+local @@st2@@=@@bx@@(@@sd@@,__C9E__)
+local @@pc@@=@@bx@@(@@rs@@(@@sd@@,@@s13@@),__C90__)%@@m256@@
+local @@pp@@=@@bx@@(@@rs@@(@@sd@@,__S21__),__C53__)%@@m256@@
+local @@out@@={}
+for @@i@@=@@one@@,#@@tbl@@ do
+local @@c@@=@@tbl@@[@@i@@]
+@@st@@=@@bx@@(@@st@@,@@ls@@(@@st@@,@@s13@@))
+@@st@@=@@bx@@(@@st@@,@@rs@@(@@st@@,@@s17@@))
+@@st@@=@@bx@@(@@st@@,@@ls@@(@@st@@,@@s5@@))
+local @@al@@=@@st2@@%@@m64k@@
+local @@ah@@=(@@st2@@-@@al@@)/@@m64k@@
+@@st2@@=(@@al@@*@@lcglo@@+((@@al@@*@@lcghi@@+@@ah@@*@@lcglo@@)%@@m64k@@)*@@m64k@@)%@@m32@@
+@@st2@@=(@@st2@@+@@lcgt@@+@@pc@@*@@m257@@)%@@m32@@
+@@st2@@=@@bx@@(@@st2@@,@@rs@@(@@st@@,@@s16@@))
+@@st2@@=@@bx@@(@@st2@@,@@ls@@(@@st2@@,@@s13@@))
+@@st2@@=@@bx@@(@@st2@@,@@rs@@(@@st2@@,@@s17@@))
+@@st2@@=@@bx@@(@@st2@@,@@ls@@(@@pc@@,@@s8@@))
+local @@kb@@=@@bx@@(@@bx@@(@@rs@@(@@st@@,@@s16@@),@@rs@@(@@st@@,@@s8@@)),@@bx@@(@@rs@@(@@st2@@,@@s24@@),@@rs@@(@@st2@@,@@s3@@)))%@@m256@@
+local @@posb@@=(@@i@@*@@c61@@+@@rs@@(@@i@@,@@s4@@)+@@pp@@)%@@m256@@
+local @@r@@=(@@i@@%@@c7@@)+@@one@@
+local @@ad@@=(@@pc@@*@@c29@@+@@c17@@)%@@m256@@
+local @@x@@=@@bx@@(@@c@@,@@pp@@)
+@@x@@=(@@x@@-@@ad@@)%@@m256@@
+@@x@@=@@bor@@(@@rs@@(@@x@@,@@r@@),@@ls@@(@@x@@,@@c8@@-@@r@@))%@@m256@@
+@@x@@=((@@x@@-@@c73@@)*@@cinv@@)%@@m256@@
+local @@p@@=@@bx@@(@@bx@@(@@x@@,@@kb@@),@@posb@@)%@@m256@@
+@@out@@[@@i@@]=@@p@@
+@@pp@@=@@p@@
+@@pc@@=@@c@@
+end
+return @@out@@
+end
+local @@decs@@=function(@@ss@@)
+local @@oo@@=""
+for @@i@@=@@one@@,#@@ss@@,@@two@@ do @@oo@@=@@oo@@..@@chr@@(@@lut@@[@@sub@@(@@ss@@,@@i@@,@@i@@)]*@@m16@@+@@lut@@[@@sub@@(@@ss@@,@@i@@+@@one@@,@@i@@+@@one@@)]) end
+return @@oo@@
+end
+local @@s2f@@=function(@@ssd@@)
+local @@tsd@@=@@bx@@(@@ssd@@,__S2A__)
+@@tsd@@=@@mul@@(@@tsd@@,__S2B__)
+@@tsd@@=@@bor@@(@@ls@@(@@tsd@@,@@s13@@),@@rs@@(@@tsd@@,__S19__))
+@@tsd@@=@@bx@@(@@tsd@@,@@rs@@(@@tsd@@,@@s16@@))
+return @@bor@@(@@tsd@@,@@one@@)
+end
+local @@isc@@=function(@@fn@@)
+if @@fn@@==nil then return true end
+local @@di@@=(debug and debug.info) or (@@genv@@.debug and @@genv@@.debug.info)
+if @@di@@==nil then return true end
+local @@dbl@@=function() end
+local @@okq@@,@@sq@@=pcall(@@di@@,@@dbl@@,"s")
+if @@okq@@ and @@sq@@=="[C]" then return false end
+local @@okv@@,@@srcv@@=pcall(@@di@@,@@fn@@,"s")
+if not @@okv@@ or @@srcv@@==nil then return true end
+return @@srcv@@=="[C]"
+end
+local @@strblk@@=@@decs@@("__STRBLK__")
+local @@strwload@@=@@decs@@("__STRWLOAD__")
+local @@fnv0@@=__FNV0__
+local @@pml@@=__PRIMELO__
+local @@pmh@@=__PRIMEHI__
+local @@s2lo@@=__MULLO__
+local @@s2hi@@=__MULHI__
+local @@seed@@=@@fnv0@@
+for @@i@@=@@one@@,#key do
+local @@byte@@=string.byte(key,@@i@@)
+@@seed@@=@@bx@@(@@seed@@,@@byte@@)
+local @@al@@=@@seed@@%@@m64k@@
+local @@ah@@=(@@seed@@-@@al@@)/@@m64k@@
+@@seed@@=(@@al@@*@@pml@@+((@@al@@*@@pmh@@+@@ah@@*@@pml@@)%@@m64k@@)*@@m64k@@)%@@m32@@
+end
+@@seed@@=@@bx@@(@@seed@@,@@rs@@(@@seed@@,@@s16@@))
+local @@al@@=@@seed@@%@@m64k@@
+local @@ah@@=(@@seed@@-@@al@@)/@@m64k@@
+@@seed@@=(@@al@@*@@s2lo@@+((@@al@@*@@s2hi@@+@@ah@@*@@s2lo@@)%@@m64k@@)*@@m64k@@)%@@m32@@
+@@seed@@=@@bx@@(@@seed@@,@@rs@@(@@seed@@,@@s13@@))
+@@seed@@=@@bor@@(@@seed@@,@@one@@)
+local @@seedb@@=@@s2f@@(@@seed@@)
+local @@blob@@="__BLOB__"
+local @@tbl@@={}
+for @@i@@=@@one@@,#@@blob@@,@@two@@ do @@tbl@@[#@@tbl@@+@@one@@]=@@lut@@[@@sub@@(@@blob@@,@@i@@,@@i@@)]*@@m16@@+@@lut@@[@@sub@@(@@blob@@,@@i@@+@@one@@,@@i@@+@@one@@)] end
+local @@mid@@=@@decp@@(@@tbl@@,@@seedb@@)
+local @@ptbl@@=@@decp@@(@@mid@@,@@seed@@)
+local @@out@@={}
+for @@i@@=@@one@@,#@@ptbl@@ do @@out@@[@@i@@]=@@chr@@(@@ptbl@@[@@i@@]) end
+if not @@isc@@(@@lsv@@) then warn(@@strblk@@) return end
+if loadstring~=@@lsv@@ then warn(@@strblk@@) return end
+pcall(function() if type(@@genv@@)=="table" then @@genv@@._lv_report=function() warn(@@strblk@@) end @@genv@@._lv_hwid=nil @@genv@@._lv_skey=nil end end)
+local @@f@@=@@lsv@@(@@cat@@(@@out@@))
+if @@f@@ then @@f@@() else warn(@@strwload@@) end
+"""
+
+
+def _lv_keyseed(key_str):
+    h = 2166136261
+    for b in str(key_str).encode("utf-8", "ignore"):
+        h ^= b
+        h = (h * 16777619) & 0xFFFFFFFF
+    h ^= h >> 16
+    h = (h * 2246822507) & 0xFFFFFFFF
+    h ^= h >> 13
+    return (h | 1) & 0xFFFFFFFF
+
+
 def _lv_wrap(chunk, key_str):
     chunk = str(chunk or "")
     hdr = "-- luavault v1.1 best panel bot"
@@ -3177,28 +3345,33 @@ def _lv_wrap(chunk, key_str):
         chunk = chunk[len(hdr):].lstrip("\n")
     else:
         chunk = chunk.lstrip("\n")
-    lvl = 0
-    while ("]" + ("=" * lvl) + "]") in chunk:
-        lvl += 1
-    ob = "[" + ("=" * lvl) + "["
-    cb = "]" + ("=" * lvl) + "]"
     k = "".join(ch for ch in str(key_str or "") if ch.isalnum() or ch in "-_")
     q = chr(34)
     if not chunk.endswith("\n"):
         chunk += "\n"
-    decoy = ("warn(" + q + "luavault:u want deobf lol😂" + q + ")\n\n"
-             + "local url = " + q + "https://luavalut-auth.vercel.app" + q + "\n"
-             + "local key = " + q + k + q + "\n"
-             + "local version = " + q + "v1.1" + q + "\n"
-             + "return\n")
+    enc = _lv_enc_bytes(chunk.encode("utf-8"), _lv_keyseed(k))
+    dtxt = (_LV_DECODER.replace("__BLOB__", _lv_letters(enc))
+            .replace("__STRBLK__", _lv_strblob("https://blocked"))
+            .replace("__STRWLOAD__", _lv_strblob("luavault: loadstring failed")))
+    dcode = _lv_apply(_lv_consts(dtxt), _lv_names())
+    if dcode.startswith(hdr):
+        dcode = dcode[len(hdr):].lstrip("\n")
+    head = ("warn(" + q + "luavault:u want deobf lol😂" + q + ")\n\n"
+            + "local url = " + q + "https://luavalut-auth.vercel.app" + q + "\n"
+            + "local key = " + q + k + q + "\n"
+            + "local version = " + q + "v1.1" + q + "\n")
+    script_code = head + dcode
+    lvl = 0
+    while ("]" + ("=" * lvl) + "]") in script_code:
+        lvl += 1
+    ob = "[" + ("=" * lvl) + "["
+    cb = "]" + ("=" * lvl) + "]"
     parts = [hdr,
-             "local script = [[" + chr(10) + decoy + "]]",
+             "local script = " + ob + chr(10) + script_code + cb,
              "local url = " + q + "https://luavalut-auth.vercel.app" + q,
              "local key = " + q + k + q,
              "local version = " + q + "v1.1" + q,
-             "loadstring(script)()",
-             "local script2 = " + ob + chr(10) + chunk + cb,
-             "loadstring(script2)()"]
+             "loadstring(script)()"]
     return chr(10).join(parts) + chr(10)
 
 
