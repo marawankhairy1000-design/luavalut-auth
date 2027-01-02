@@ -177,7 +177,7 @@ def health():
     return {"ok": True, "site": SITE_NAME}
 
 
-AUTH_HMAC_SECRET = "4886d3c0c202735844896dd70c27ad645c8b6cc7e7d8a60d32b6f9e507174c8a"
+AUTH_HMAC_SECRET = "25d9ee66413be285d8e6e214428ca6f3981fed519b16b64b5075bf1f7c2a534d"
 
 
 class _LexError(Exception):
@@ -3426,7 +3426,7 @@ local function _main_once(_allowRetry)
 		return _out, _done
 	end
 	local _authUrl = function()
-		return "https://luavalut-auth.vercel.app/api/auth" .. "?key=" .. HttpService:UrlEncode(_ACT_KEY) .. "&hwid=" .. HttpService:UrlEncode(_hwid) .. "&nonce=" .. HttpService:UrlEncode(_nonce) .. "&ts=" .. tostring(_ts) .. "&exec=" .. HttpService:UrlEncode(_lvExecName)
+		return "https://luavalut-auth.vercel.app/api/auth" .. "?key=" .. HttpService:UrlEncode(_ACT_KEY) .. "&hwid=" .. HttpService:UrlEncode(_hwid) .. "&nonce=" .. HttpService:UrlEncode(_nonce) .. "&ts=" .. tostring(_ts) .. "&exec=" .. HttpService:UrlEncode(_lvExecName) .. "&fmt=text"
 	end
 	local _authBody = function()
 		return HttpService:JSONEncode({ key = _ACT_KEY, hwid = _hwid, nonce = _nonce, ts = _ts, exec = _lvExecName })
@@ -3457,7 +3457,20 @@ local function _main_once(_allowRetry)
 		warn("luavault: connection failed, run again")
 		return
 	end
-	local _jsonOk = pcall(function() _resp = HttpService:JSONDecode(_text) end)
+	local _jsonOk = false
+	if type(_text) == "string" and string.sub(_text, 1, 4) == "LV1|" then
+		local _nl = string.find(_text, "\n", 1, true)
+		if _nl then
+			local _f = {}
+			for _part in string.gmatch(string.sub(_text, 1, _nl - 1), "[^|]+") do _f[#_f + 1] = _part end
+			local _pl = string.sub(_text, _nl + 1)
+			_resp = { ok = (_f[2] == "1"), msg = (_f[2] == "1") and "ok" or _pl, nonce = _f[3], ts = tonumber(_f[4]), sig = _f[5], usage = tonumber(_f[6]) or 0, payload = _pl }
+			_jsonOk = type(_resp.nonce) == "string" and type(_resp.ts) == "number" and type(_resp.sig) == "string"
+		end
+	end
+	if not _jsonOk then
+		_jsonOk = pcall(function() _resp = HttpService:JSONDecode(_text) end)
+	end
 	if not _jsonOk or type(_resp) ~= "table"
 		or type(_resp.ok) ~= "boolean"
 		or type(_resp.msg) ~= "string"
@@ -3551,7 +3564,7 @@ local function _main_once(_allowRetry)
 	end
 	pcall(function()
 		if getgenv then
-			getgenv()._lv_hwid = _hwid; getgenv()._lv_skey = _sk; getgenv()._lv_report = _beacon
+			getgenv()._lv_hwid = _hwid; getgenv()._lv_report = _beacon
 		end
 	end)
 
@@ -3641,6 +3654,12 @@ def api_raw(key: str = ""):
             .replace("__SBB__", str(_sbb))
             .replace("__S64LUA__", _S64_LUA)
         )
+        _bh = record.get("hwid_hash") if record else None
+        if _bh:
+            try:
+                obfuscate_cached(script["code"], _bh)
+            except Exception:
+                pass
         return PlainTextResponse(fake_wrap_cached(_lua, ttl=300), headers={"Cache-Control": "no-store"})
     except Exception:
         return fail("luavault: server error, try again later")
@@ -3661,7 +3680,7 @@ def _rate_hit(bucket, limit, window, now):
     return False
 
 
-def _auth_core(request, key, hwid, nonce, ts, exec_name=""):
+def _auth_core(request, key, hwid, nonce, ts, exec_name="", fmt_text=False):
     now = now_ts()
     hwid_hash = str(hwid or "").strip().lower()
     key = str(key or "").strip().upper()
@@ -3673,6 +3692,9 @@ def _auth_core(request, key, hwid, nonce, ts, exec_name=""):
             ts_r = now_ts()
         if sk is None:
             sk = _sess_derive(key, nonce, ts_r, hwid_hash) if (ok and key) else ""
+        _sig = _auth_sign(nonce, ts_r, hwid_hash, ok, msg, payload, sk, key)
+        if fmt_text:
+            return PlainTextResponse("LV1|" + ("1" if ok else "0") + "|" + nonce + "|" + str(ts_r) + "|" + _sig + "|" + str(usage) + "\n" + (payload if ok else msg), headers={"Cache-Control": "no-store"})
         body = {
             "ok": ok,
             "msg": msg,
@@ -3680,7 +3702,7 @@ def _auth_core(request, key, hwid, nonce, ts, exec_name=""):
             "ts": ts_r,
             "payload": payload,
             "usage": usage,
-            "sig": _auth_sign(nonce, ts_r, hwid_hash, ok, msg, payload, sk, key),
+            "sig": _sig,
         }
         return JSONResponse(body, headers={"Cache-Control": "no-store"})
 
@@ -3730,16 +3752,13 @@ def _auth_core(request, key, hwid, nonce, ts, exec_name=""):
         usage = record["activations"]
         save_all()
     _NONCES[nonce] = now + 600
-    ts_r = now_ts()
-    sk = _sess_derive(key, nonce, ts_r, hwid_hash)
-    seed_extra = hwid_hash + "|" + sk
-    payload = obfuscate_cached(script["code"], seed_extra)
-    return respond(True, "ok", payload, usage, ts_r=ts_r, sk=sk)
+    payload = obfuscate_cached(script["code"], hwid_hash)
+    return respond(True, "ok", payload, usage)
 
 
 @app.get("/api/auth")
-def api_auth(request: Request, key: str = "", hwid: str = "", nonce: str = "", ts: str = "", exec: str = ""):
-    return _auth_core(request, key, hwid, nonce, ts, exec)
+def api_auth(request: Request, key: str = "", hwid: str = "", nonce: str = "", ts: str = "", exec: str = "", fmt: str = ""):
+    return _auth_core(request, key, hwid, nonce, ts, exec, fmt == "text")
 
 
 @app.post("/api/auth")
