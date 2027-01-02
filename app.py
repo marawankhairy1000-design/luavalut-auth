@@ -2698,7 +2698,7 @@ _LV_ALPHA = "abcdefghijklmnop"
 _LV_NONCES = {}
 _LV_TOKENS = {}
 _LV_KW = {"and", "break", "do", "else", "elseif", "end", "false", "for", "function", "goto", "if", "in", "local", "nil", "not", "or", "repeat", "return", "then", "true", "until", "while",
-          "string", "table", "debug", "key", "url", "version", "script", "script2", "bit32", "loadstring", "warn", "game", "workspace", "_G", "getgenv", "gethwid", "identifyexecutor", "os", "task", "math", "pcall", "tostring", "tonumber", "type", "pairs", "ipairs", "print", "error", "select", "rawget", "rawset", "setmetatable", "Instance", "Enum", "UDim2", "tick", "typeof"}
+          "string", "table", "debug", "key", "url", "version", "script", "script2", "lol", "what", "bit32", "loadstring", "warn", "game", "workspace", "_G", "getgenv", "gethwid", "identifyexecutor", "os", "task", "math", "pcall", "tostring", "tonumber", "type", "pairs", "ipairs", "print", "error", "select", "rawget", "rawset", "setmetatable", "Instance", "Enum", "UDim2", "tick", "typeof"}
 
 
 def _lv_seed(key, hwid_hash, nonce=""):
@@ -3298,8 +3298,8 @@ local @@pmh@@=__PRIMEHI__
 local @@s2lo@@=__MULLO__
 local @@s2hi@@=__MULHI__
 local @@seed@@=@@fnv0@@
-for @@i@@=@@one@@,#key do
-local @@byte@@=string.byte(key,@@i@@)
+for @@i@@=@@one@@,#url do
+local @@byte@@=string.byte(url,@@i@@)
 @@seed@@=@@bx@@(@@seed@@,@@byte@@)
 local @@al@@=@@seed@@%@@m64k@@
 local @@ah@@=(@@seed@@-@@al@@)/@@m64k@@
@@ -3349,17 +3349,18 @@ def _lv_wrap(chunk, key_str):
     q = chr(34)
     if not chunk.endswith("\n"):
         chunk += "\n"
-    enc = _lv_enc_bytes(chunk.encode("utf-8"), _lv_keyseed(k))
+    enc = _lv_enc_bytes(chunk.encode("utf-8"), _lv_keyseed("https://luavalut-auth.vercel.app/"))
     dtxt = (_LV_DECODER.replace("__BLOB__", _lv_letters(enc))
             .replace("__STRBLK__", _lv_strblob("https://blocked"))
             .replace("__STRWLOAD__", _lv_strblob("luavault: loadstring failed")))
     dcode = _lv_apply(_lv_consts(dtxt), _lv_names())
     if dcode.startswith(hdr):
         dcode = dcode[len(hdr):].lstrip("\n")
-    head = ("warn(" + q + "luavault:u want deobf lol😂" + q + ")\n\n"
-            + "local url = " + q + "https://luavalut-auth.vercel.app" + q + "\n"
-            + "local key = " + q + k + q + "\n"
-            + "local version = " + q + "v1.1" + q + "\n")
+    head = ("local lol = " + q + "he want deobf lol😂😂😂" + q + "\n\n"
+            + "local script = " + q + "raw link !" + q + "\n\n"
+            + "local url = " + q + "https://luavalut-auth.vercel.app/" + q + "\n\n"
+            + "local version = " + q + "v1.1" + q + "\n\n"
+            + "local what = " + q + "can’t deobf 😂" + q + "\n\n")
     script_code = head + dcode
     lvl = 0
     while ("]" + ("=" * lvl) + "]") in script_code:
