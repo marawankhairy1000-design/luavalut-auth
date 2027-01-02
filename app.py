@@ -1,3 +1,4 @@
+# luavault v1.1 best panel bot
 """LuaVault v1 - simple plain loadstring site with key system (no encryption)."""
 import hashlib
 import hmac
@@ -168,10 +169,13 @@ def health():
 
 
 _LV_ALPHA = "abcdefghijklmnop"
+_LV_NONCES = {}
+_LV_KW = {"and", "break", "do", "else", "elseif", "end", "false", "for", "function", "goto", "if", "in", "local", "nil", "not", "or", "repeat", "return", "then", "true", "until", "while",
+          "string", "table", "bit32", "loadstring", "warn", "game", "workspace", "_G", "getgenv", "gethwid", "identifyexecutor", "os", "task", "math", "pcall", "tostring", "tonumber", "type", "pairs", "ipairs", "print", "error", "select", "rawget", "rawset", "setmetatable", "Instance", "Enum", "UDim2", "tick", "typeof"}
 
 
-def _lv_seed(key, hwid_hash):
-    m = ("lvenc1|" + str(key or "") + "|" + str(hwid_hash or "")).encode("utf-8", "ignore")
+def _lv_seed(key, hwid_hash, nonce=""):
+    m = ("lvenc2|" + str(key or "") + "|" + str(hwid_hash or "") + "|" + str(nonce or "")).encode("utf-8", "ignore")
     return (int(hashlib.sha256(m).hexdigest()[:8], 16) | 1) & 0xFFFFFFFF
 
 
@@ -194,7 +198,7 @@ def _lv_letters(data):
 
 def _lv_expr(n):
     if n <= 0:
-        return "(one-one)"
+        return "(@@one@@-@@one@@)"
     terms = []
     bit = 0
     nn = int(n)
@@ -203,9 +207,9 @@ def _lv_expr(n):
             if bit == 0:
                 terms.append('#"a"')
             elif bit == 1:
-                terms.append("two")
+                terms.append("@@two@@")
             else:
-                terms.append('Pw[#"' + ("a" * bit) + '"]')
+                terms.append('@@Pw@@[#"' + ("a" * bit) + '"]')
         nn >>= 1
         bit += 1
     if len(terms) == 1:
@@ -213,42 +217,125 @@ def _lv_expr(n):
     return "(" + "+".join(terms) + ")"
 
 
-_LV_STUB = """local one=#"a"
-local two=one+one
-local Pw={}Pw[one]=two
-for i=two,#"__A32__" do Pw[i]=Pw[i-one]*two end
-local chr=string.char
-local genv=(getgenv and getgenv()) or _G
-local btt=genv["bit"..chr(__C51__)..chr(__C50__)] or _G["bit"..chr(__C51__)..chr(__C50__)]
-local bx=btt.bxor
-local ls=btt.lshift
-local rs=btt.rshift
-local sub=string.sub
-local alpha="abcdefghijklmnop"
-local lut={}
-for i=one,#alpha do lut[sub(alpha,i,i)]=i-one end
-local st=__SEED__
-local blob="__BLOB__"
-local out={}
-local n=#blob
-for i=one,n,two do
-st=bx(st,ls(st,__S13__))
-st=bx(st,rs(st,__S17__))
-st=bx(st,ls(st,__S5__))
-local b=lut[sub(blob,i,i)]*__M16__+lut[sub(blob,i+one,i+one)]
-out[#out+one]=chr(bx(b,(bx(rs(st,__S16__),rs(st,__S8__))%__M256__)))
+def _lv_names():
+    rng = secrets.SystemRandom()
+    need = ["one", "two", "Pw", "chr", "genv", "btt", "bx", "ls", "rs", "sub", "alpha", "lut", "st", "blob", "out", "n", "i", "byte", "f",
+            "kb", "key", "ga", "gb", "gc", "svc", "plr", "sig", "non", "exname", "hsvc", "url", "resp", "nl", "head", "parts", "part", "pl"]
+    used = set(_LV_KW)
+    out = {}
+    for logical in need:
+        for _try in range(300):
+            ln = rng.randint(3, 9)
+            nm = "".join(rng.choice(string.ascii_letters) for _ in range(ln))
+            if nm not in used:
+                used.add(nm)
+                out[logical] = nm
+                break
+    return out
+
+
+def _lv_apply(txt, names):
+    for k, v in names.items():
+        txt = txt.replace("@@" + k + "@@", v)
+    return txt
+
+
+_LV_STUB = """-- luavault v1.1 best panel bot
+local @@one@@=#"a"
+local @@two@@=@@one@@+@@one@@
+local @@Pw@@={}@@Pw@@[@@one@@]=@@two@@
+for @@i@@=@@two@@,#"@@A32@@" do @@Pw@@[@@i@@]=@@Pw@@[@@i@@-@@one@@]*@@two@@ end
+local @@chr@@=string.char
+local @@genv@@=(getgenv and getgenv()) or _G
+local @@btt@@=@@genv@@["bit"..@@chr@@(__C51__)..@@chr@@(__C50__)] or _G["bit"..@@chr@@(__C51__)..@@chr@@(__C50__)]
+local @@bx@@=@@btt@@.bxor
+local @@ls@@=@@btt@@.lshift
+local @@rs@@=@@btt@@.rshift
+local @@sub@@=string.sub
+local @@alpha@@="abcdefghijklmnop"
+local @@lut@@={}
+for @@i@@=@@one@@,#@@alpha@@ do @@lut@@[@@sub@@(@@alpha@@,@@i@@,@@i@@)]=@@i@@-@@one@@ end
+local @@st@@=__SEED__
+local @@blob@@="__BLOB__"
+local @@out@@={}
+local @@n@@=#@@blob@@
+for @@i@@=@@one@@,@@n@@,@@two@@ do
+@@st@@=@@bx@@(@@st@@,@@ls@@(@@st@@,__S13__))
+@@st@@=@@bx@@(@@st@@,@@rs@@(@@st@@,__S17__))
+@@st@@=@@bx@@(@@st@@,@@ls@@(@@st@@,__S5__))
+local @@byte@@=@@lut@@[@@sub@@(@@blob@@,@@i@@,@@i@@)]*__M16__+@@lut@@[@@sub@@(@@blob@@,@@i@@+@@one@@,@@i@@+@@one@@)]
+@@out@@[#@@out@@+@@one@@]=@@chr@@(@@bx@@(@@byte@@,(@@bx@@(@@rs@@(@@st@@,__S16__),@@rs@@(@@st@@,__S8__))%__M256__)))
 end
-local f=loadstring(table.concat(out))
-if f then f() else warn("luavault: loadstring failed") end
+local @@f@@=loadstring(table.concat(@@out@@))
+if @@f@@ then @@f@@() else warn("luavault: loadstring failed") end
 """
 
 
-def _lv_encrypt(code, key, hwid_hash):
-    seed = _lv_seed(key, hwid_hash)
-    enc = _lv_xs_bytes(str(code or "").encode("utf-8"), seed)
-    return (_LV_STUB
-        .replace("__SEED__", _lv_expr(seed))
-        .replace("__BLOB__", _lv_letters(enc))
+_LV_LOADER = """-- luavault v1.1 best panel bot
+local @@one@@=#"a"
+local @@two@@=@@one@@+@@one@@
+local @@Pw@@={}@@Pw@@[@@one@@]=@@two@@
+for @@i@@=@@two@@,#"@@A32@@" do @@Pw@@[@@i@@]=@@Pw@@[@@i@@-@@one@@]*@@two@@ end
+local @@chr@@=string.char
+local @@genv@@=(getgenv and getgenv()) or _G
+local @@btt@@=@@genv@@["bit"..@@chr@@(__C51__)..@@chr@@(__C50__)] or _G["bit"..@@chr@@(__C51__)..@@chr@@(__C50__)]
+local @@bx@@=@@btt@@.bxor
+local @@ls@@=@@btt@@.lshift
+local @@rs@@=@@btt@@.rshift
+local @@sub@@=string.sub
+local @@alpha@@="abcdefghijklmnop"
+local @@lut@@={}
+for @@i@@=@@one@@,#@@alpha@@ do @@lut@@[@@sub@@(@@alpha@@,@@i@@,@@i@@)]=@@i@@-@@one@@ end
+local @@kb@@="__KEYBLOB__"
+local @@key@@=""
+for @@i@@=@@one@@,#@@kb@@,@@two@@ do @@key@@=@@key@@..@@chr@@(@@lut@@[@@sub@@(@@kb@@,@@i@@,@@i@@)]*__M16__+@@lut@@[@@sub@@(@@kb@@,@@i@@+@@one@@,@@i@@+@@one@@)]) end
+local @@hsvc@@=game:GetService("HttpService")
+local @@ga@@=""
+local @@gb@@=""
+local @@gc@@=""
+pcall(function() if gethwid then @@ga@@=tostring(gethwid()) end end)
+pcall(function() local @@svc@@=game:GetService("RbxAnalyticsService") if @@svc@@ then @@gb@@=tostring(@@svc@@:GetClientId()) end end)
+pcall(function() local @@plr@@=game:GetService("Players").LocalPlayer if @@plr@@ and @@plr@@.UserId then @@gc@@=tostring(@@plr@@.UserId) end end)
+local @@sig@@=@@ga@@.."|"..@@gb@@.."|"..@@gc@@
+local @@non@@=""
+pcall(function() @@non@@=tostring(@@hsvc@@:GenerateGUID(false)) end)
+if @@non@@=="" then @@non@@=@@sig@@..tostring(os.time())..tostring(os.clock()) end
+local @@exname@@="unknown"
+pcall(function() if identifyexecutor then @@exname@@=tostring(identifyexecutor()) end end)
+local @@url@@="https://luavalut-auth.vercel.app/api/auth?key="..@@key@@.."&hwid="..@@hsvc@@:UrlEncode(@@sig@@).."&nonce="..@@hsvc@@:UrlEncode(@@non@@).."&ts="..tostring(os.time()).."&exec="..@@hsvc@@:UrlEncode(@@exname@@)
+local @@resp@@=""
+pcall(function() @@resp@@=game:HttpGet(@@url@@) end)
+if type(@@resp@@)~="string" or @@resp@@=="" then warn("luavault: connection failed, run again") return end
+local @@nl@@=string.find(@@resp@@,@@chr@@(__C10__),@@one@@,true)
+if not @@nl@@ then warn("luavault: bad response, run again") return end
+local @@head@@=@@sub@@(@@resp@@,@@one@@,@@nl@@-@@one@@)
+local @@parts@@={}
+for @@part@@ in string.gmatch(@@head@@,"[^|]+") do @@parts@@[#@@parts@@+@@one@@]=@@part@@ end
+local @@pl@@=@@sub@@(@@resp@@,@@nl@@+@@one@@)
+if @@parts@@[@@one@@]~=("LV"..@@chr@@(__C49__)) or @@parts@@[@@two@@+@@one@@]~=@@non@@ then warn("luavault: session mismatch, run again") return end
+if @@parts@@[@@two@@]~=@@chr@@(__C49__) then warn(@@pl@@) return end
+local @@st@@=tonumber(@@parts@@[@@two@@+@@two@@+@@one@@])
+local @@blob@@=@@pl@@
+local @@out@@={}
+local @@n@@=#@@blob@@
+for @@i@@=@@one@@,@@n@@,@@two@@ do
+@@st@@=@@bx@@(@@st@@,@@ls@@(@@st@@,__S13__))
+@@st@@=@@bx@@(@@st@@,@@rs@@(@@st@@,__S17__))
+@@st@@=@@bx@@(@@st@@,@@ls@@(@@st@@,__S5__))
+local @@byte@@=@@lut@@[@@sub@@(@@blob@@,@@i@@,@@i@@)]*__M16__+@@lut@@[@@sub@@(@@blob@@,@@i@@+@@one@@,@@i@@+@@one@@)]
+@@out@@[#@@out@@+@@one@@]=@@chr@@(@@bx@@(@@byte@@,(@@bx@@(@@rs@@(@@st@@,__S16__),@@rs@@(@@st@@,__S8__))%__M256__)))
+end
+local @@f@@=loadstring(table.concat(@@out@@))
+if @@f@@ then @@f@@() else warn("luavault: loadstring failed") end
+"""
+
+
+def _lv_consts(txt):
+    return (txt
+        .replace("__C51__", _lv_expr(51))
+        .replace("__C50__", _lv_expr(50))
+        .replace("__C10__", _lv_expr(10))
+        .replace("__C49__", _lv_expr(49))
         .replace("__S13__", _lv_expr(13))
         .replace("__S17__", _lv_expr(17))
         .replace("__S5__", _lv_expr(5))
@@ -256,9 +343,78 @@ def _lv_encrypt(code, key, hwid_hash):
         .replace("__S16__", _lv_expr(16))
         .replace("__S8__", _lv_expr(8))
         .replace("__M256__", _lv_expr(256))
-        .replace("__C51__", _lv_expr(51))
-        .replace("__C50__", _lv_expr(50))
-        .replace("__A32__", "a" * 32))
+        .replace("__A32__", "a" * 32)
+        .replace("@@A32@@", "a" * 32))
+
+
+def _lv_encrypt(code, key, hwid_hash, nonce=""):
+    seed = _lv_seed(key, hwid_hash, nonce)
+    enc = _lv_xs_bytes(str(code or "").encode("utf-8"), seed)
+    txt = _LV_STUB.replace("__SEED__", _lv_expr(seed)).replace("__BLOB__", _lv_letters(enc))
+    return _lv_apply(_lv_consts(txt), _lv_names())
+
+
+def _lv_loader(key):
+    txt = _LV_LOADER.replace("__KEYBLOB__", _lv_letters(str(key or "").encode("utf-8")))
+    return _lv_apply(_lv_consts(txt), _lv_names())
+
+
+@app.get("/api/auth")
+def api_auth(request: Request, key: str = "", hwid: str = "", nonce: str = "", ts: str = "", exec: str = ""):
+    now = now_ts()
+    key = str(key or "").strip().upper()
+    nonce = str(nonce or "")
+    signals = str(hwid or "")[:512]
+    hwid_hash = hashlib.sha256(signals.encode("utf-8", "ignore")).hexdigest() if signals else ""
+
+    def frame(ok, body, seed=0):
+        return PlainTextResponse("LV1|" + ("1" if ok else "0") + "|" + nonce + "|" + str(now) + "|" + str(int(seed)) + chr(10) + str(body), headers={"Cache-Control": "no-store"})
+
+    def fail(msg):
+        return frame(False, msg, 0)
+
+    if len(nonce) < 8 or len(nonce) > 128:
+        return fail("luavault: invalid request")
+    try:
+        ts_int = int(ts)
+    except Exception:
+        return fail("luavault: invalid request")
+    if abs(now - ts_int) > 120:
+        return fail("luavault: stale request")
+    if len(_LV_NONCES) > 5000:
+        for _n, _e in list(_LV_NONCES.items()):
+            if _e <= now:
+                del _LV_NONCES[_n]
+    if _LV_NONCES.get(nonce, 0) > now:
+        return fail("luavault: replay detected")
+    _LV_NONCES[nonce] = now + 300
+    if not key:
+        return fail("luavault: invalid key")
+    with _LOCK:
+        record = KEYS_DB.get(key)
+        if record is None:
+            return fail("luavault: invalid key")
+        if record.get("blacklisted") or key in BLACKLIST:
+            return fail("luavault:owner blacklist you  u can\u2019t access agin ask owner for rewhitelist you")
+        if key_expired(record):
+            return fail("luavault: key expired")
+        if not record.get("redeemed_by") and not record.get("trial"):
+            return fail("luavault: key not activated, redeem it first")
+        _slug, script = find_script(record["slug"])
+        if script is None:
+            return fail("luavault: invalid key")
+        if hwid_hash and not record.get("trial"):
+            bound = record.get("hwid_hash")
+            if bound and bound != hwid_hash and "delta" not in str(exec or "").strip().lower():
+                return fail("luavault: HWID mismatch")
+            if not _hwid_admit(record, hwid_hash):
+                return fail("luavault: HWID mismatch")
+        if hwid_hash:
+            record["activations"] = int(record.get("activations", 0) or 0) + 1
+            save_all()
+    seed = _lv_seed(key, hwid_hash, nonce)
+    blob = _lv_letters(_lv_xs_bytes(str(script["code"] or "").encode("utf-8"), seed))
+    return frame(True, blob, seed)
 
 
 @app.get("/api/raw")
@@ -295,9 +451,9 @@ def api_raw(key: str = "", hwid: str = "", exec: str = ""):
             record["activations"] = int(record.get("activations", 0) or 0) + 1
             save_all()
         try:
-            _body = _lv_encrypt(script["code"], key, record.get("hwid_hash") or hwid_hash)
+            _body = _lv_loader(key)
         except Exception:
-            _body = script["code"]
+            _body = _lv_encrypt(script["code"], key, record.get("hwid_hash") or hwid_hash)
         return PlainTextResponse(_body, headers={"Cache-Control": "no-store"})
 
 
