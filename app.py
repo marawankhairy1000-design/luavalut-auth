@@ -4235,11 +4235,11 @@ def loader_stub(request: Request, key: str = "", t: str = "", e: str = ""):
         f'local keychain = "{_enc_key}"\n'
         'local _src = ""\n'
         'local _rq = request or (syn and syn.request) or http_request\n'
-        "for _try = 1, 3 do\n"
-        '    if _rq then local _doneS = false; task.spawn(function() pcall(function() local _r = _rq({Url = url .. "/internal/secure/" .. keychain, Method = "GET"}); if _r and _r.Body and _r.Body ~= "" then _src = _r.Body end end); _doneS = true end); local _tS = os.clock(); while not _doneS and os.clock() - _tS < 8 do task.wait(0.05) end; if not _doneS then warn("luavault: network slow, trying another way...") end end\n'
-        '    if _src == "" then pcall(function() _src = game:HttpGet(url .. "/internal/secure/" .. keychain) end) end\n'
+        "for _try = 1, 2 do\n"
+        '    if _rq then local _doneS = false; task.spawn(function() pcall(function() local _r = _rq({Url = url .. "/internal/secure/" .. keychain, Method = "GET"}); if _r and _r.Body and _r.Body ~= "" then _src = _r.Body end end); _doneS = true end); local _tS = os.clock(); while not _doneS and os.clock() - _tS < 6 do task.wait(0.05) end; if not _doneS then warn("luavault: network slow, trying another way...") end end\n'
+        '    if _src == "" then local _doneH = false; task.spawn(function() pcall(function() _src = game:HttpGet(url .. "/internal/secure/" .. keychain) end); _doneH = true end); local _tH = os.clock(); while not _doneH and os.clock() - _tH < 10 do task.wait(0.05) end end\n'
         '    if _src ~= "" and not string.find(_src, "invalid key", 1, true) then break end\n'
-        "    if _try < 3 then task.wait(0.5) end\n"
+        "    if _try < 2 then task.wait(0.5) end\n"
         "end\n"
         'local _fn, _le = nil, nil\n'
         'if _src ~= "" then _fn, _le = loadstring(_src) end\n'
@@ -4585,7 +4585,7 @@ local function _main_once(_allowRetry)
 				_doneA = true
 			end)
 			local _t0A = os.clock()
-			while not _doneA and os.clock() - _t0A < 15 do task.wait(0.05) end
+			while not _doneA and os.clock() - _t0A < 10 do task.wait(0.05) end
 			if not _doneA then warn("luavault: network slow, trying another way...") end
 			if _doneA and type(_respA) == "table" and type(_respA.Body) == "string" and _respA.Body ~= "" then _text = _respA.Body; _netOk = true end
 		end
@@ -4604,7 +4604,7 @@ local function _main_once(_allowRetry)
 					_doneE = true
 				end)
 				local _t0E = os.clock()
-				while not _doneE and os.clock() - _t0E < 8 do task.wait(0.05) end
+				while not _doneE and os.clock() - _t0E < 3 do task.wait(0.05) end
 				if not _doneE then warn("luavault: network slow, trying another way...") end
 				if _doneE and type(_respE) == "table" and type(_respE.Body) == "string" and _respE.Body ~= "" then _text = _respE.Body; _netOk = true end
 			end
@@ -4623,7 +4623,7 @@ local function _main_once(_allowRetry)
 				_doneR = true
 			end)
 			local _t0R = os.clock()
-			while not _doneR and os.clock() - _t0R < 8 do task.wait(0.05) end
+			while not _doneR and os.clock() - _t0R < 3 do task.wait(0.05) end
 			if not _doneR then warn("luavault: network still slow, trying another way...") end
 			if _doneR and type(_respR) == "table" and type(_respR.Body) == "string" and _respR.Body ~= "" then _text = _respR.Body; _netOk = true end
 		end
@@ -4645,7 +4645,7 @@ local function _main_once(_allowRetry)
 			_doneG = true
 		end)
 		local _t0G = os.clock()
-		while not _doneG and os.clock() - _t0G < 20 do task.wait(0.05) end
+		while not _doneG and os.clock() - _t0G < 8 do task.wait(0.05) end
 		_netOk = _doneG and type(_text) == "string" and _text ~= ""
 	end)
 	end
@@ -4796,8 +4796,8 @@ local function _main_once(_allowRetry)
 end
 
 local function _main()
-	for _try = 1, 3 do
-		if _main_once(_try < 3) ~= false then return end
+	for _try = 1, 2 do
+		if _main_once(_try < 2) ~= false then return end
 		pcall(function() task.wait(0.3) end)
 	end
 end
@@ -4841,11 +4841,11 @@ def loader_file(request: Request, key: str, t: str = "", e: str = ""):
         f'local keychain = "{_enc_key}"\n'
         'local _src = ""\n'
         'local _rq = request or (syn and syn.request) or http_request\n'
-        "for _try = 1, 3 do\n"
-        '    if _rq then local _doneS = false; task.spawn(function() pcall(function() local _r = _rq({Url = url .. "/internal/secure/" .. keychain, Method = "GET"}); if _r and _r.Body and _r.Body ~= "" then _src = _r.Body end end); _doneS = true end); local _tS = os.clock(); while not _doneS and os.clock() - _tS < 8 do task.wait(0.05) end; if not _doneS then warn("luavault: network slow, trying another way...") end end\n'
-        '    if _src == "" then pcall(function() _src = game:HttpGet(url .. "/internal/secure/" .. keychain) end) end\n'
+        "for _try = 1, 2 do\n"
+        '    if _rq then local _doneS = false; task.spawn(function() pcall(function() local _r = _rq({Url = url .. "/internal/secure/" .. keychain, Method = "GET"}); if _r and _r.Body and _r.Body ~= "" then _src = _r.Body end end); _doneS = true end); local _tS = os.clock(); while not _doneS and os.clock() - _tS < 6 do task.wait(0.05) end; if not _doneS then warn("luavault: network slow, trying another way...") end end\n'
+        '    if _src == "" then local _doneH = false; task.spawn(function() pcall(function() _src = game:HttpGet(url .. "/internal/secure/" .. keychain) end); _doneH = true end); local _tH = os.clock(); while not _doneH and os.clock() - _tH < 10 do task.wait(0.05) end end\n'
         '    if _src ~= "" and not string.find(_src, "invalid key", 1, true) then break end\n'
-        "    if _try < 3 then task.wait(0.5) end\n"
+        "    if _try < 2 then task.wait(0.5) end\n"
         "end\n"
         'local _fn, _le = nil, nil\n'
         'if _src ~= "" then _fn, _le = loadstring(_src) end\n'
